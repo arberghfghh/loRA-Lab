@@ -172,8 +172,10 @@ def open_project(path, installs):
     exe = next((i["exe"] for i in installs if i["engine"] == engine), None)
     if exe:
         subprocess.Popen([exe, pfile], cwd=os.path.dirname(exe))
+    elif hasattr(os, "startfile"):   # Windows: the file type is registered by the editor
+        os.startfile(pfile)
     else:
-        os.startfile(pfile)   # the file type is registered by the editor
+        raise ValueError("RPG Maker isn't found on this PC. Set its program under \"Where Kōbō looks\", or open the project in it yourself: " + pfile)
 
 
 # ---------- images ----------

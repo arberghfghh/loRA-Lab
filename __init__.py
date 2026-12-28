@@ -2,11 +2,14 @@
 # Its only nodes are the Image to 3D helpers (mesh3d.py) and Fix face (facefix.py); ComfyUI serves ./web at /extensions/lora-lab/
 # Open: http://127.0.0.1:8188/kobo (the old /asa-lab and /lora-lab addresses still work)
 import asyncio
+import ipaddress
 import logging
 import os
 import re
+import subprocess
+import sys
 import time
-from urllib.parse import quote
+from urllib.parse import quote, urlsplit
 
 NODE_CLASS_MAPPINGS = {}
 NODE_DISPLAY_NAME_MAPPINGS = {}
@@ -47,6 +50,35 @@ try:
         except Exception as e:
             logging.exception("[Kobo] module %s failed to load; only its features are affected", name)
             return _Missing(name, e)
+
+    def _on_this_pc(request):
+        """The page is open on the PC that runs Kōbō: both the connection and the address in the browser are this PC's own.
+        A tunnel or proxy here, or another site's name pointed at this PC, connects locally too, but for someone else."""
+        def loopback(host):
+            try:
+                ip = ipaddress.ip_address(host)
+            except ValueError:
+                return host == "localhost"
+            return (getattr(ip, "ipv4_mapped", None) or ip).is_loopback
+        try:
+            host = urlsplit("//" + request.host).hostname or ""
+        except ValueError:
+            return False
+        return loopback(request.remote or "") and loopback(host) and "X-Forwarded-For" not in request.headers
+
+    def _show(request, path):
+        """Open a folder or file in its usual program, when the page is on this PC. It's an extra: a PC without a desktop
+        only gets a line in the log."""
+        if not _on_this_pc(request):
+            return
+        try:
+            if hasattr(os, "startfile"):
+                os.startfile(path)
+            else:
+                subprocess.Popen(["open" if sys.platform == "darwin" else "xdg-open", path], stdin=subprocess.DEVNULL,
+                                 stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True)
+        except OSError as e:
+            logging.info("[Kobo] couldn't open %s: %s", path, e)
 
     tagger = _load("tagger"); trainfix = _load("trainfix"); workflow = _load("workflow")
 
@@ -387,7 +419,7 @@ try:
 
     @PromptServer.instance.routes.post("/lora-lab/workflow/folder")
     async def lora_lab_workflow_set_folder(request):
-        if request.remote not in ("127.0.0.1", "::1"):
+        if not _on_this_pc(request):
             return web.json_response({"error": "Choose the folder on the PC that runs Kōbō"}, status=403)
         body = await request.json()
         try:
@@ -602,29 +634,44 @@ try:
     @PromptServer.instance.routes.post("/lora-lab/images/mark")
     async def lora_lab_images_mark(request):
         body = await request.json()
-        m = gallery.mark(body.get("image"), body.get("mode"), body.get("fav"))
+        try:
+            m = gallery.mark(body.get("image"), body.get("mode"), body.get("fav"))
+        except ValueError as e:   # the favourites file can't be read (all the saving routes below too)
+            return web.json_response({"error": str(e)}, status=400)
         return web.json_response(m) if m is not None else web.json_response({"error": "Unknown image"}, status=404)
 
     @PromptServer.instance.routes.post("/lora-lab/images/delete")
     async def lora_lab_images_delete(request):
         body = await request.json()
         images = body.get("images")
-        return web.json_response({"deleted": await asyncio.to_thread(gallery.delete, images if isinstance(images, list) else [])})
+        try:
+            return web.json_response({"deleted": await asyncio.to_thread(gallery.delete, images if isinstance(images, list) else [])})
+        except ValueError as e:
+            return web.json_response({"error": str(e)}, status=400)
 
     @PromptServer.instance.routes.get("/lora-lab/images/sets")
     async def lora_lab_image_sets(request):
-        return web.json_response(gallery.list_sets())
+        try:
+            return web.json_response(gallery.list_sets())
+        except ValueError as e:
+            return web.json_response({"error": str(e)}, status=400)
 
     @PromptServer.instance.routes.post("/lora-lab/images/sets/save")
     async def lora_lab_image_sets_save(request):
         body = await request.json()
-        st = gallery.save_set(body.get("id"), body.get("name"), body.get("mode"))
+        try:
+            st = gallery.save_set(body.get("id"), body.get("name"), body.get("mode"))
+        except ValueError as e:
+            return web.json_response({"error": str(e)}, status=400)
         return web.json_response(st) if st is not None else web.json_response({"error": "Unknown set"}, status=404)
 
     @PromptServer.instance.routes.post("/lora-lab/images/sets/delete")
     async def lora_lab_image_sets_delete(request):
         body = await request.json()
-        gallery.delete_set(body.get("id"))
+        try:
+            gallery.delete_set(body.get("id"))
+        except ValueError as e:
+            return web.json_response({"error": str(e)}, status=400)
         return web.json_response({"ok": True})
 
     @PromptServer.instance.routes.post("/lora-lab/images/sets/export")
@@ -633,8 +680,8 @@ try:
         r = await asyncio.to_thread(gallery.export_set, body.get("id"))
         if r is None:
             return web.json_response({"error": "Unknown set"}, status=404)
-        if r["count"] and request.remote in ("127.0.0.1", "::1"):
-            os.startfile(r["folder"])   # on this PC: show the folder, ready to upload
+        if r["count"]:
+            _show(request, r["folder"])   # ready to upload
         return web.json_response(r)
 
     @PromptServer.instance.routes.post("/lora-lab/images/sets/prompts")
@@ -643,15 +690,18 @@ try:
         r = await asyncio.to_thread(gallery.export_prompts, body.get("id"))
         if r is None:
             return web.json_response({"error": "Unknown set"}, status=404)
-        if r["count"] and request.remote in ("127.0.0.1", "::1"):
-            os.startfile(r["file"])   # on this PC: open the text, ready to copy into the post
+        if r["count"]:
+            _show(request, r["file"])   # ready to copy into the post
         return web.json_response(r)
 
     @PromptServer.instance.routes.post("/lora-lab/images/sets/images")
     async def lora_lab_image_sets_images(request):
         body = await request.json()
         images = body.get("images")
-        st = gallery.set_images(body.get("id"), images if isinstance(images, list) else [], body.get("add", True) is not False)
+        try:
+            st = gallery.set_images(body.get("id"), images if isinstance(images, list) else [], body.get("add", True) is not False)
+        except ValueError as e:
+            return web.json_response({"error": str(e)}, status=400)
         return web.json_response(st) if st is not None else web.json_response({"error": "Unknown set"}, status=404)
 
     @PromptServer.instance.routes.get("/lora-lab/stories")
@@ -853,6 +903,10 @@ try:
 
     @PromptServer.instance.routes.post("/lora-lab/rpg/settings")
     async def lora_lab_rpg_settings(request):
+        if not _on_this_pc(request):   # the program chosen here is started by "Open in RPG Maker"
+            return web.json_response({"error": "Change this on the PC that runs Kōbō"}, status=403)
+        if request.content_type != "application/json":   # no plain form posts from other sites
+            return web.json_response({"error": "Bad request"}, status=400)
         body = await request.json()
         st = rpg_settings()
         if "folders" in body:
@@ -903,6 +957,10 @@ try:
 
     @PromptServer.instance.routes.post("/lora-lab/rpg/open")
     async def lora_lab_rpg_open(request):
+        if not _on_this_pc(request):
+            return web.json_response({"error": "RPG Maker opens on the PC that runs Kōbō: press this there"}, status=403)
+        if request.content_type != "application/json":   # no plain form posts from other sites
+            return web.json_response({"error": "Bad request"}, status=400)
         body = await request.json()
         project = str(body.get("project") or "")
         try:

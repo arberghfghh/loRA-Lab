@@ -24,6 +24,9 @@ or with **Code → Download ZIP**: unzip it into `custom_nodes` (the files must 
 Restart ComfyUI, then open `http://127.0.0.1:8188/kobo` (use your ComfyUI port if it isn't 8188; Comfy Desktop often
 uses 8000).
 
+Needs Python 3.10 or newer (the one ComfyUI runs on). Made on Windows. It loads on Linux too, but is less tested there;
+macOS is untested.
+
 Optional extras that some tabs use:
 
 - [Ollama](https://ollama.com) for the AI writer (prompt help, stories, chat). The **Models** window pulls the writer
@@ -33,6 +36,11 @@ Optional extras that some tabs use:
   [comfyui-prompt-control](https://github.com/asagi4/comfyui-prompt-control),
   [ComfyUI-Detail-Daemon](https://github.com/Jonseed/ComfyUI-Detail-Daemon)
 - `pip install bm25s` in ComfyUI's Python
+
+## Tests
+
+`python -m unittest discover -s tests` with ComfyUI's Python, from this folder. ComfyUI doesn't need to run. The prompt
+filter tests also need Node.js, and are skipped without it.
 
 ## License
 

@@ -117,6 +117,11 @@ def rule34_tags():
 # nicknames, the hair/eyes/features and default outfit most of their solo pictures share, and child = the game's child
 # body model (Klee, Nahida, Qiqi…), who never go into explicit prompts.
 GENSHIN_JSON = os.path.join(os.path.dirname(os.path.abspath(__file__)), "genshin.json")
+# Those characters also stand here (name -> nicknames; genshin-db 5.2.18's BODY_LOLI, plus Paimon), so they are refused
+# with a missing or outdated genshin.json too. web/app.js CHILD_CHARS has the same names.
+CHILD_CHARACTERS = {"Aino": [], "Diona": [], "Dori": [], "Iansan": [], "Kachina": [], "Klee": [],
+                    "Nahida": ["kusanali", "lesser lord kusanali"], "Paimon": [], "Prune": [], "Qiqi": [], "Sayu": [],
+                    "Sigewinne": [], "Yaoyao": []}
 _genshin = None
 
 
@@ -124,11 +129,17 @@ def genshin():
     """Danbooru tag -> Genshin character entry."""
     global _genshin
     if _genshin is None:
+        roster = {f"{name.lower()} (genshin impact)": {"tag": f"{name.lower()} (genshin impact)", "name": name, "aliases": aliases,
+                                                       "gender": "female", "child": True, "looks": [], "outfit": []}
+                  for name, aliases in CHILD_CHARACTERS.items()}
         try:
             with open(GENSHIN_JSON, encoding="utf-8") as f:
-                _genshin = {e["tag"]: e for e in json.load(f)}
+                for e in json.load(f):
+                    roster[e["tag"]] = dict(e, child=True) if e["tag"] in roster else e
         except FileNotFoundError:
-            _genshin = {}
+            logging.warning("[Kobo] genshin.json is missing: only the child characters are known (and kept out of adult prompts), "
+                            "not the other characters' looks and outfits")
+        _genshin = roster
     return _genshin
 
 

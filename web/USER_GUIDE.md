@@ -202,11 +202,12 @@ current model, LoRAs and settings. "Write me a prompt…" only writes the prompt
 said, so "more" and "same but…" work. It takes a few seconds to answer, plus the usual time to write the prompt.
 
 **Named characters.** Characters from anime and games ("Frieren", "Raiden Shogun", "Yor Forger") get their real
-Danbooru tag in the prompt. **Genshin Impact** is fully known (every playable character up to 7.2, plus Paimon, in
-`genshin.json`): nicknames work (Ayaka, Kazuha, Childe), lowercase works, and when one Genshin character is in the
-picture their hair, eyes and features are added — plus their usual outfit unless you describe other clothes. The people
-count follows who they are (Childe and Zhongli = 2boys). Characters on the game's child body model (Klee, Nahida, Qiqi,
-Sayu…) are only drawn in the General workspace, in safe pictures.
+Danbooru tag in the prompt. **Genshin Impact** is fully known when `genshin.json` is in Kōbō's folder (every playable
+character up to 7.2, plus Paimon; the file isn't in this repo): nicknames work (Ayaka, Kazuha, Childe), lowercase
+works, and when one Genshin character is in the picture their hair, eyes and features are added — plus their usual
+outfit unless you describe other clothes. The people count follows who they are (Childe and Zhongli = 2boys).
+Characters on the game's child body model (Klee, Nahida, Qiqi, Sayu…) are only drawn in the General workspace, in safe
+pictures. That rule works without `genshin.json` too.
 
 ### The AI prompt writer (optional)
 
@@ -931,6 +932,8 @@ another device on the **same network** can open
 - **ComfyUI has no password.** Only do this on a network you trust, and never open ComfyUI to the internet.
   To use it away from home, use a private network tool such as Tailscale.
 - Each browser keeps its own layout and workspace; the tag library, characters and images are shared.
+- Some things only work in a browser on the ComfyUI PC itself, at `127.0.0.1` or `localhost`: choosing the Workflow
+  folder, the RPG Maker settings and **Open in RPG Maker**.
 
 ---
 
@@ -965,7 +968,9 @@ another device on the **same network** can open
 - **Your data** stays on your computer: tag library, characters and LoRA settings in `ComfyUI/user/default/`, images in
   `ComfyUI/output/LoRA-Lab/`.
 - **Safety rules** (always on): child-related terms are always in the negative prompt and are removed from tags,
-  characters and prompts; LoRAs trained on child-related content are blocked; adult content stays in the Adult workspace.
+  characters and prompts (a message says which); LoRAs trained on child-related content are blocked; adult content stays
+  in the Adult workspace. FLUX.2 Klein and Z-Image read whole sentences, so there a prompt with a child-related word isn't
+  drawn at all. The Adult and Story workspaces also leave out teenagers (teen, schoolgirl, …).
 
 ### Keyboard shortcuts
 

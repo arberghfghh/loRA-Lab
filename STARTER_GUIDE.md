@@ -4,7 +4,8 @@ From nothing to your first LoRA comparison in about 15 minutes. The [full guide]
 
 ## 1. What you need
 
-- **ComfyUI**, a recent version (portable, desktop or a git install).
+- **ComfyUI**, a recent version (portable, desktop or a git install), with Python 3.10 or newer.
+- **Windows** is what Kōbō is made on. It loads on Linux too, but is less tested there; macOS is untested.
 - An **NVIDIA GPU**. 6 GB of graphics memory is enough; SDXL takes about 20–60 s a picture there.
 - **One drawing model**. Kōbō doesn't come with any.
 - **LoRAs** if you want to compare them (optional).

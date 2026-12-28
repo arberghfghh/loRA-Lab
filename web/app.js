@@ -1,12 +1,12 @@
 (() => {
 "use strict";
 
-// NEG_GUARD is appended to every job's negative prompt; POS_GUARD is intentionally empty.
+// NEG_GUARD is appended to every job's negative prompt (tests/ fails when it's empty); POS_GUARD is intentionally empty.
 const POS_GUARD = "";
-const NEG_GUARD = "";
+const NEG_GUARD = "loli, shota, child, kid, toddler, baby, aged down, underage, childlike body";
 // Sentence-style guards for the photoreal model types (Klein, Z-Image).
-const KLEIN_POS_GUARD = "";
-const KLEIN_NEG_GUARD = "";
+const KLEIN_POS_GUARD = "Any people in the picture are adults, 18 or older.";
+const KLEIN_NEG_GUARD = "child, minor, toddler, baby, teenager, underage person, childlike features";
 // Photoreal, natural-language model types (Klein, Z-Image) share the sentence-style guards above.
 const isPhotoEngine = (e) => e === "klein" || e === "zimage";
 // Single-file checkpoints (model + text encoder + VAE in one file): SDXL and SD 1.5.
@@ -323,7 +323,8 @@ const ANIMAL_TRAIN_TAGS = new Set(["zoophilia", "bestiality", "animal penis", "c
 const EXPLICIT_TRAIN_TAGS = new Set(["nude", "completely nude", "naked", "nipples", "areolae", "areola", "pussy", "penis", "sex", "cum", "nsfw",
   "explicit", "breasts out", "topless", "bottomless", "vaginal", "anal", "fellatio", "paizuri", "masturbation", "pubic hair", "uncensored",
   "censored", "erection", "testicles", "ahegao", "rating explicit", "rating questionable"]);
-const CHILD_TRAIN_TAGS = new Set([]);
+// Same set as loramerge.CHILD_TAGS.
+const CHILD_TRAIN_TAGS = new Set(["loli", "lolicon", "shota", "shotacon", "child", "kid", "toddler", "aged down", "oppai loli", "cub", "underage"]);
 const ADULT_NAME_RE = /(nsfw|hentai|nude|naked|lewd|nipple|niple|areola|panties|penis|pussy|cock|bulge|ass[_ -]?ripple|\bsex|cum\b|ahegao|porn|thicc|expressive_h|(^|[_ -])h([_ -]|\.|$))/i;
 // Sarada Uchiha (Boruto) is a child character; this LoRA was trained on explicit images of her.
 const BLOCKED_LORAS = new Set(["Dart-sarada.safetensors"]);
@@ -419,8 +420,8 @@ function renderSettings() {
   }
   if (!isCkptEngine(S.engine)) { e.te = $("te").value; e.avae = $("avae").value; }
   $("lockNote").textContent = isPhotoEngine(S.engine)
-    ? "An adults-only sentence is added to the prompt and child-related terms to the negative prompt, as in your Klein workflow."
-    : "Child-related terms are always added to the negative prompt.";
+    ? "An adults-only sentence is added to the prompt and child-related terms to the negative prompt, as in your Klein workflow. A prompt with child-related words isn't drawn."
+    : "Child-related terms are always added to the negative prompt and left out of the prompt.";
   $("prompt").placeholder = S.engine === "zimage"
     ? 'Studio product shot of a white sneaker on a pastel podium, soft shadows, bold headline text "RUN LIGHTER"…'
     : S.engine === "klein" ? "A woman in a red evening dress on a balcony at night, city lights, cinematic photo…" : "1girl, solo, long silver hair, ...";
@@ -446,7 +447,7 @@ function renderSettings() {
 const specText = (s) => `${s.steps} steps · CFG ${s.cfg} · ${S.engine === "klein" ? s.sampler : s.sampler + "/" + s.scheduler}`;
 const alsoModels = () => { const e = E(), ms = modelList(); return (e.also || []).filter(m => m !== e.model && ms.includes(m)); };
 function renderSpecs() {
-  const e = E(), own = !!e.specs[e.model], h = $("specHint");
+  const e = E(), own = !!(e.specs || {})[e.model], h = $("specHint");   // no specs yet when no model is installed
   h.innerHTML = "";
   if (e.model) h.append(`⚙ ${specText(e)} · ${own ? "your settings for this model" : "recommended for this model"}`);
   if (e.model && own) h.append(el("button", { class: "btn sm", text: "↺ Recommended", style: "margin-left:6px", title: "Go back to this model's recommended steps, CFG, sampler and scheduler",
@@ -807,6 +808,42 @@ function charSafePrompt(prompt) {
   const drop = new Set(clashingTags(prompt));
   return drop.size ? splitTags(prompt).filter(t => !drop.has(t)).join(", ") : prompt;
 }
+// Child-related words never reach a picture, whoever wrote them: typed, a LoRA's words, a character, a story. Matched as
+// whole words after childWord() turned brackets into spaces; "baby blue" and "baby's-breath" are a colour and a flower.
+const CHILD_WORDS = /\b(?:loli(?:s|con)?|shota(?:s|con)?|child(?:ren|like)?|kids?|toddlers?|infants?|baby(?! blue| pink|['’]s[- ]breath)|babies|minors?|preteens?|under-?aged?|aged[- ]down|kindergart\w*|(?:elementary|middle|grade) school\w*|randoseru|little (?:girl|boy)s?|(?:[1-9]|1[0-7])[- ]?(?:yo|y\/o|years?[- ]old|yrs?[- ]old))\b|^cub$/;
+// The Adult and Story workspaces also leave out teenagers, and the characters on Genshin Impact's child body model
+// (the same ones as llm.CHILD_CHARACTERS), who are only drawn in General.
+const TEEN_WORDS = /\b(?:teen(?:s|age|aged|agers?)?|school ?(?:girl|boy)s?|young (?:girl|boy)s?)\b/;
+const CHILD_CHARS = /\b(?:aino(?! minako)|diona|dori|iansan|kachina|(?<!paul )klee|kusanali|nahida|paimon|prune(?= genshin)|qiqi|sayu|sigewinne|yaoyao)\b/;
+function childWord(text) {   // the first child-related word in the text, or ""
+  const t = normTag((text || "").replace(/[\\()[\]{}]/g, " "));
+  const m = t.match(CHILD_WORDS) || (adultMode() ? t.match(TEEN_WORDS) || t.match(CHILD_CHARS) : null);
+  return m ? m[0] : "";
+}
+// An error that is Kōbō's own "no", not ComfyUI rejecting the job.
+const refusal = (msg) => Object.assign(new Error(msg), { refused: true });
+// Tag prompts lose the child-related tags (added to `left`, to tell the user). The sentence models (photo) refuse the
+// prompt instead: without the word, the rest of the sentence ("… on a swing at the playground") can still draw a child.
+function childSafe(text, photo, left = []) {
+  const word = childWord(text);
+  if (!word) return text;
+  if (photo) throw refusal(`This prompt isn't drawn: "${word}" is child-related. Take it out and try again.`);
+  const out = [];
+  let open = "";   // brackets a dropped tag opened for the tags after it: "(kid, swing:1.2)" -> "(swing:1.2)"
+  for (const t of splitTags(text)) {
+    if (!childWord(t)) { out.push(open + t); open = ""; continue; }
+    left.push(normTag(t.replace(/[\\()[\]{}]/g, " ").replace(/:\s*-?[\d.]+\s*$/, "")));
+    const bare = t.replace(/\\./g, ""), n = (re) => (bare.match(re) || []).length;
+    let extra = n(/[)\]}]/g) - n(/[([{]/g);
+    if (extra < 0) open += bare.match(/^[([{]*/)[0].slice(0, -extra);
+    else if (extra > 0) {   // it closed a group: (swing, kid:1.2) -> (swing:1.2)
+      const gone = Math.min(extra, open.length), [, weight, close] = bare.match(/(:\s*-?[\d.]+\s*)?([)\]}]*)$/);
+      open = open.slice(gone);
+      if ((extra -= gone) && out.length) out[out.length - 1] += (gone ? "" : weight || "") + close.slice(-extra);
+    }
+  }
+  return out.join(", ");
+}
 // "portrait" / "landscape" typed in the prompt or the idea box pick the image shape; the word itself isn't sent to the model.
 const ORIENT_RE = /(^|[\s,(])(?:in\s+)?(portrait|landscape)(?:\s+(?:mode|orientation|format))?(?!\s*\()(?=$|[\s,).])/gi;
 function orientationIn(text) {
@@ -902,22 +939,27 @@ function buildGraph(lora, seed, prefix, opts = {}) {
   const face = faceLockActive() ? faceRef() : null;
   const panel = face && faceLockSupport() === "panel";
   const pose = poseActive() ? S.poseUpload : null;
-  const prompt = charSafePrompt(opts.prompt ?? dropOrientation(S.prompt));
+  const left = [], safeText = (t) => childSafe(t, photo, left);
+  const asked = charSafePrompt(opts.prompt ?? dropOrientation(S.prompt)), prompt = safeText(asked);
+  if (asked.trim() && !prompt.trim()) throw refusal("This prompt isn't drawn: everything in it is child-related.");
   // Story with a co-star: both characters' tags, without their own "1girl"/"solo" (the scene's people count wins).
-  const leadParts = opts.cast ? charPromptParts(opts.newLook, prompt).map(dropCountTags) : charPromptParts(opts.newLook, prompt);
-  const charParts = opts.cast ? [...leadParts, ...opts.cast] : leadParts;
-  const halves = panel || photo ? null : coupleHalves(opts, leadParts);
+  const leadParts = (opts.cast ? charPromptParts(opts.newLook, prompt).map(dropCountTags) : charPromptParts(opts.newLook, prompt)).map(safeText);
+  const charParts = opts.cast ? [...leadParts, ...opts.cast.map(safeText)] : leadParts;
+  const halves = panel || photo ? null : coupleHalves(opts, leadParts)?.map(safeText);
   const chain = loraChain(lora, opts.extraLoras, joinTags([prompt, ...charParts]));
-  const triggers = chain.map(l => loraState(l.name).triggers);
+  const triggers = chain.map(l => safeText(loraState(l.name).triggers));
   // Sequence: the finished first frame, loaded straight from the output folder.
   const prev = opts.prev ? { name: `${opts.prev.filename} [output]`, subfolder: opts.prev.subfolder || "" } : null;
+  const quality = safeText(e.quality);
   const pos = photo
-    ? [joinTags([e.quality, ...triggers, ...charParts, prompt]).replace(/([^.!?])$/, "$1."), klein && face ? KLEIN_FACE_HINT : "", klein && pose ? KLEIN_POSE_HINT : "", klein && prev ? KLEIN_CARRY_HINT : "", KLEIN_POS_GUARD].filter(Boolean).join(" ")
+    ? [joinTags([quality, ...triggers, ...charParts, prompt.replace(KLEIN_POS_GUARD, "")]).replace(/([^.!?])$/, "$1."), klein && face ? KLEIN_FACE_HINT : "", klein && pose ? KLEIN_POSE_HINT : "", klein && prev ? KLEIN_CARRY_HINT : "", KLEIN_POS_GUARD].filter(Boolean).join(" ")
     // With the two people kept apart, each one's look goes in their own half (below), not in the whole-picture prompt.
-    : animaArtists(joinTags([e.quality, ...triggers, ...(halves && opts.cast ? [] : charParts), prompt, panel ? FACE_PANEL_TAG : "", POS_GUARD]));
+    : animaArtists(joinTags([quality, ...triggers, ...(halves && opts.cast ? [] : charParts), prompt, panel ? FACE_PANEL_TAG : "", POS_GUARD]));
   const ch = activeChar();
   // "multiple views" also invites back views, which hide the face, unless the prompt asks for one.
-  const neg = joinTags([e.negative, ch && ch.negative, opts.neg, panel && !/\bfrom behind\b/i.test(prompt) ? "from behind" : "", photo ? KLEIN_NEG_GUARD : NEG_GUARD]);
+  const guard = photo ? KLEIN_NEG_GUARD : NEG_GUARD;   // settings loaded back from a picture already have it once
+  const neg = joinTags([(e.negative || "").replace(guard, ""), ch && ch.negative, opts.neg, panel && !/\bfrom behind\b/i.test(prompt) ? "from behind" : "", guard]);
+  if (left.length) toast("Child-related tags were left out: " + [...new Set(left)].join(", ").slice(0, 300));
   const g = {};
   let model, clip, vae;
   // Chains LoRA loaders; SDXL LoRAs also patch the text encoder.
@@ -1094,7 +1136,7 @@ function buildGraph(lora, seed, prefix, opts = {}) {
 }
 
 function nodeErrorText(body) {
-  if (!body) return "Unknown error";
+  if (!body) return "";   // not from ComfyUI: callers show err.message
   const parts = [];
   if (body.error) parts.push(body.error.message + (body.error.details ? ": " + body.error.details : ""));
   for (const ne of Object.values(body.node_errors || {})) for (const er of ne.errors || []) parts.push(`${ne.class_type}: ${er.message}${er.details ? " — " + er.details : ""}`);
@@ -1175,17 +1217,18 @@ async function queueBatch(eng, batch, day) {
     }
     const keepSize = [S.w, S.h];
     if (cell.size) [S.w, S.h] = cell.size;   // this shot's own portrait / landscape size, for this one picture only
-    let graph;
-    try { ({ graph } = buildGraph(cell.lora, cell.seed, prefix, { prompt: cell.prompt, prev, newLook: batch.newLook, eng, extraLoras: cell.mix, duo: true })); }
-    finally { [S.w, S.h] = keepSize; }
     try {
+      let graph;
+      try { ({ graph } = buildGraph(cell.lora, cell.seed, prefix, { prompt: cell.prompt, prev, newLook: batch.newLook, eng, extraLoras: cell.mix, duo: true })); }
+      finally { [S.w, S.h] = keepSize; }
       const res = await post("/prompt", { prompt: graph, client_id: clientId });
       cell.pid = res.prompt_id;
       jobs.set(res.prompt_id, { batchId: batch.id, idx });
     } catch (err) {
       cell.status = "error"; cell.error = nodeErrorText(err.body) || err.message;
       updateCell(batch, idx);
-      if (idx === 0) { toast(`ComfyUI rejected the job (${stem(batch.model)}):\n` + cell.error); for (let j = 1; j < batch.cells.length; j++) { batch.cells[j].status = "error"; batch.cells[j].error = "Skipped"; updateCell(batch, j); } break; }
+      if (err.refused) toast(cell.error);
+      else if (idx === 0) { toast(`ComfyUI rejected the job (${stem(batch.model)}):\n` + cell.error); for (let j = 1; j < batch.cells.length; j++) { batch.cells[j].status = "error"; batch.cells[j].error = "Skipped"; updateCell(batch, j); } break; }
     }
   }
 }
@@ -1535,7 +1578,7 @@ function savedParts(saved) {
   const g = {}, vae = dec.inputs.vae;
   const copy = (ref) => { if (Array.isArray(ref) && saved[ref[0]] && !g[ref[0]]) { g[ref[0]] = saved[ref[0]]; Object.values(saved[ref[0]].inputs).forEach(copy); } };
   [model, negative, pos.inputs.clip, vae].forEach(copy);
-  return { g, ks, model, negative, vae, clip: pos.inputs.clip, text: flatCouple(pos.inputs.text).replace(FACE_PANEL_TAG, "") };
+  return { g, ks, model, negative, vae, clip: pos.inputs.clip, text: childSafe(flatCouple(pos.inputs.text).replace(FACE_PANEL_TAG, "")) };
 }
 const loadSaved = (im) => ({ class_type: "LoadImage", inputs: { image: `${im.subfolder ? im.subfolder + "/" : ""}${im.filename} [${im.type === "input" ? "input" : "output"}]` } });
 function faceFixGraph(im, saved) {
@@ -4816,13 +4859,14 @@ async function drawStory(onlyScene) {
   batches.unshift(batch);
   renderResults(); renderStoryView();
   for (const [idx, cell] of batch.cells.entries()) {
-    const graph = storyGraph(s, todo[idx], cast, cell.seed, `LoRA-Lab/stories/${safe(s.title)}/${S.engine}`);
     try {
+      const graph = storyGraph(s, todo[idx], cast, cell.seed, `LoRA-Lab/stories/${safe(s.title)}/${S.engine}`);
       const res = await post("/prompt", { prompt: graph, client_id: clientId });
       cell.pid = res.prompt_id; jobs.set(res.prompt_id, { batchId: batch.id, idx });
     } catch (err) {
       cell.status = "error"; cell.error = nodeErrorText(err.body) || err.message;
-      if (idx === 0) { toast("ComfyUI rejected the job:\n" + cell.error); batch.cells.forEach((c, j) => { if (j) { c.status = "error"; c.error = "Skipped"; } }); break; }
+      if (err.refused) toast(cell.error);
+      else if (idx === 0) { toast("ComfyUI rejected the job:\n" + cell.error); batch.cells.forEach((c, j) => { if (j) { c.status = "error"; c.error = "Skipped"; } }); break; }
     }
   }
   saveBatches(); updateProgress(); renderStoryView();
@@ -5583,13 +5627,14 @@ async function drawManga(m, key, page) {
   batches.unshift(batch);
   renderResults();
   for (const [idx, cell] of batch.cells.entries()) {
-    const graph = mgGraph(m, todo[idx].p, cell.seed, mgSize(todo[idx].r), `LoRA-Lab/manga/${safe(m.title)}`);
     try {
+      const graph = mgGraph(m, todo[idx].p, cell.seed, mgSize(todo[idx].r), `LoRA-Lab/manga/${safe(m.title)}`);
       const res = await post("/prompt", { prompt: graph, client_id: clientId });
       cell.pid = res.prompt_id; jobs.set(res.prompt_id, { batchId: batch.id, idx });
     } catch (err) {
       cell.status = "error"; cell.error = nodeErrorText(err.body) || err.message;
-      if (idx === 0) { toast("ComfyUI rejected the job:\n" + cell.error); batch.cells.forEach((x, j) => { if (j) { x.status = "error"; x.error = "Skipped"; } }); break; }
+      if (err.refused) toast(cell.error);
+      else if (idx === 0) { toast("ComfyUI rejected the job:\n" + cell.error); batch.cells.forEach((x, j) => { if (j) { x.status = "error"; x.error = "Skipped"; } }); break; }
     }
   }
   saveBatches(); updateProgress();
@@ -6347,13 +6392,14 @@ async function drawChatStory(c, chat, only) {
   batches.unshift(batch);
   renderResults(); renderChatStory();
   for (const [idx, cell] of batch.cells.entries()) {
-    const graph = chatStoryGraph(c, chat, todo[idx], cell.seed, `LoRA-Lab/chats/${safe(c.name)}/${safe(chat.title)}`);
     try {
+      const graph = chatStoryGraph(c, chat, todo[idx], cell.seed, `LoRA-Lab/chats/${safe(c.name)}/${safe(chat.title)}`);
       const res = await post("/prompt", { prompt: graph, client_id: clientId });
       cell.pid = res.prompt_id; jobs.set(res.prompt_id, { batchId: batch.id, idx });
     } catch (err) {
       cell.status = "error"; cell.error = nodeErrorText(err.body) || err.message;
-      if (idx === 0) { toast("ComfyUI rejected the job:\n" + cell.error); batch.cells.forEach((x, j) => { if (j) { x.status = "error"; x.error = "Skipped"; } }); break; }
+      if (err.refused) toast(cell.error);
+      else if (idx === 0) { toast("ComfyUI rejected the job:\n" + cell.error); batch.cells.forEach((x, j) => { if (j) { x.status = "error"; x.error = "Skipped"; } }); break; }
     }
   }
   saveBatches(); updateProgress(); renderChatStory();
@@ -6558,13 +6604,14 @@ async function drawGameArt(g, only) {
   batches.unshift(batch);
   renderResults(); renderGameArt();
   for (const [idx, cell] of batch.cells.entries()) {
-    const a = todo[idx], graph = gameGraph(g, a, cell.seed, `LoRA-Lab/games/${safe(g.title)}/${a.kind}`);
     try {
+      const a = todo[idx], graph = gameGraph(g, a, cell.seed, `LoRA-Lab/games/${safe(g.title)}/${a.kind}`);
       const res = await post("/prompt", { prompt: graph, client_id: clientId });
       cell.pid = res.prompt_id; jobs.set(res.prompt_id, { batchId: batch.id, idx });
     } catch (err) {
       cell.status = "error"; cell.error = nodeErrorText(err.body) || err.message;
-      if (idx === 0) { toast("ComfyUI rejected the job:\n" + cell.error); batch.cells.forEach((c, j) => { if (j) { c.status = "error"; c.error = "Skipped"; } }); break; }
+      if (err.refused) toast(cell.error);
+      else if (idx === 0) { toast("ComfyUI rejected the job:\n" + cell.error); batch.cells.forEach((c, j) => { if (j) { c.status = "error"; c.error = "Skipped"; } }); break; }
     }
   }
   saveBatches(); updateProgress(); renderGameArt();
@@ -6809,7 +6856,10 @@ async function loadImages() {
 }
 async function loadImageSets() {
   try { imSets = await api("/lora-lab/images/sets"); imSetsNote = ""; }
-  catch (err) { imSets = []; imSetsNote = ROUTE_MISSING.test(err.message) ? "Restart Kōbō once to enable image sets." : "Couldn't load the sets: " + err.message; }
+  catch (err) {
+    imSets = []; imSetsNote = ROUTE_MISSING.test(err.message) ? "Restart Kōbō once to enable image sets." : "Couldn't load the favourites and sets: " + err.message;
+    if (err.body && !ROUTE_MISSING.test(err.message)) toast(imSetsNote);   // the stars and workspaces are missing too
+  }
 }
 function picFolders() {
   const general = mode === "general", charKey = (c) => "c:" + safe(c.name).toLowerCase();
