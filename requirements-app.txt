@@ -1,4 +1,4 @@
-# For Kōbō without ComfyUI (kobo_app.py). On Windows with an NVIDIA card install PyTorch first, as pytorch.org shows for
+# For Kōbō without ComfyUI (kobo_app.py), Python 3.11 or newer. On Windows with an NVIDIA card install PyTorch first, as pytorch.org shows for
 # your card; the plain "torch" from here draws on the processor there.
 torch>=2.4
 diffusers>=0.44,<0.46

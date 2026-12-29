@@ -70,6 +70,8 @@ def make_app(data=None, models=None, port=8188, listen="127.0.0.1", names=(), cp
 
 
 def serve(o):
+    if sys.version_info < (3, 11):
+        sys.exit(f"Kōbō without ComfyUI needs Python 3.11 or newer; this is {sys.version.split()[0]}.")
     needed = ("aiohttp", "torch", "diffusers", "transformers", "peft", "accelerate", "spandrel", "scipy", "PIL", "numpy", "safetensors")
     missing = [m for m in needed if importlib.util.find_spec(m) is None]
     if missing:

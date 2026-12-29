@@ -22,7 +22,7 @@ Kōbō has its own server and drawing engine, built on Hugging Face's diffusers.
 | Starting from a reference picture, 4× upscale | Pose and sketch, face and style reference, two-people prompts |
 | Workflow, chat, stories, manga, games, novels, image info, tagging | Training a LoRA, image to 3D, fix face, background removal, upscale + redraw |
 
-Install, in this folder, with Python 3.10 or newer:
+Install, in this folder, with Python 3.11 or newer (about 6 GB with PyTorch):
 
 1. Make a Python environment for it: `python -m venv kobo-env`
 2. Install PyTorch **for your graphics card** with the command [pytorch.org](https://pytorch.org/get-started/locally/)
