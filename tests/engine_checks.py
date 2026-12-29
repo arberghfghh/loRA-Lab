@@ -1,5 +1,6 @@
 """Checks of Kōbō's own drawing engine with tiny random models (tiny.py). test_engine.py runs this in a process of its own,
 because the other tests replace torch with a stand-in."""
+import json
 import math
 import os
 import re
@@ -7,6 +8,7 @@ import sys
 import tempfile
 import types
 import unittest
+import unittest.mock
 
 import torch
 
@@ -16,7 +18,7 @@ import kobo_app
 import tiny
 
 paths, graph, sampling = (kobo_app.engine_module(n) for n in ("paths", "graph", "sampling"))
-sd, nodes, text = (kobo_app.engine_module(n) for n in ("sd", "nodes", "text"))
+sd, nodes, text, vulkan = (kobo_app.engine_module(n) for n in ("sd", "nodes", "text", "vulkan"))
 TMP = tempfile.TemporaryDirectory(prefix="kobo-engine-")
 paths.setup(TMP.name)
 sd.CONFIGS = tiny.configs(os.path.dirname(os.path.abspath(sd.__file__)), os.path.join(TMP.name, "configs"))
@@ -320,6 +322,204 @@ class Drawing(unittest.TestCase):
             tiny.save_file({"lora_unet_x." + part: torch.zeros(1)}, os.path.join(paths.models_dir, "loras", kind + ".safetensors"))
             with self.assertRaisesRegex(ValueError, kind):
                 draw(picture("sdxl.safetensors", [(kind + ".safetensors", 1)]))
+
+
+# What Kōbō uses of stable-diffusion.cpp's sd-cli: writes down what it was asked, shows progress and saves a gray picture.
+SD_CLI = r"""#!%s
+import json, os, re, sys, time
+from PIL import Image
+a = sys.argv[1:]
+known = ("--sigmas --diffusion-fa --offload-to-cpu --vae-tiling --vae-tile-size --vae-tile-overlap --lora-model-dir --lora-apply-mode --max-vram --rng "
+         "--preview --preview-path --clip_g").split()
+if a == ["--help"]:
+    sys.exit(print("\n".join("  %%s <x>  words" %% o for o in known)) or 1)
+get = lambda name, other="": a[a.index(name) + 1] if name in a else other
+with open(os.path.join(os.path.dirname(__file__), "asked.jsonl"), "a") as f:
+    f.write(json.dumps(a) + "\n")
+say = lambda *t, end="\n": print(*t, end=end, flush=True)
+if get("-M") == "upscale":
+    im = Image.open(get("-i")); im.resize((im.width * 4, im.height * 4)).save(get("-o")); sys.exit()
+prompt, steps = get("-p"), int(get("--steps"))
+if "toobig" in prompt and float(get("--max-vram")) > 1.7:
+    say("ggml_vulkan: Device memory allocation of size 2147483648 failed."); sys.exit(1)
+if "broken" in prompt:
+    say("[ERROR] stable-diffusion.cpp:12   - something broke"); sys.exit(1)
+for name in re.findall("<lora:([^:>]+):", prompt):
+    say("[INFO ] lora.hpp:9 - (%%d / 4) LoRA tensors have been applied, lora_file_path = loras/%%s" %% (0 if "other" in name else 4, name))
+say("  |====| 3/3 - 9.1it/s", end="\r")   # loading, not drawing
+for n in range(int(get("-b"))):
+    say("[INFO ] sd.cpp:1 - generating image: %%d/2" %% n)
+    for i in range(steps):
+        if get("--preview-path"):
+            Image.new("RGB", (8, 8), (i * 9, 0, 0)).save(get("--preview-path"))
+        time.sleep(60 if "hang" in prompt else 0.15)
+        say("  |==  | %%d/%%d - 1.2s/it" %% (i + 1, steps), end="\r")
+    say("[INFO ] sd.cpp:1 - sampling completed")
+    say("  |====| %%d/%%d - 9.1it/s" %% (steps, steps), end="\r")   # the VAE's tiles, by chance as many
+    Image.new("RGB", (int(get("-W")), int(get("-H"))), (90 + n, 90, 90)).save(get("-o") %% n)
+""" % sys.executable
+
+
+@unittest.skipIf(os.name == "nt", "the stand-in for sd-cli is a script")
+class OtherCards(unittest.TestCase):
+    """vulkan.py, with a stand-in for the program that does the drawing."""
+    @classmethod
+    def setUpClass(cls):
+        folder = os.path.join(paths.base, vulkan.FOLDER, "sd-master-win")
+        os.makedirs(folder)
+        cls.asked_file, program = os.path.join(folder, "asked.jsonl"), os.path.join(folder, "sd-cli")
+        with open(program, "w", encoding="utf-8") as f:
+            f.write(SD_CLI)
+        os.chmod(program, 0o755)
+        cls.weights = {f: model_file(f, f"v-{f}.safetensors")[2] for f in ("sd15", "sdxl")}
+        loras = os.path.join(paths.models_dir, "loras")
+        for f in ("sd15", "sdxl"):
+            tiny.lora(os.path.join(loras, "my styles", f"v {f}.safetensors"), cls.weights[f])
+        tiny.lora(os.path.join(loras, "v-other.safetensors"), cls.weights["sdxl"])
+        cls.program = program
+
+    def setUp(self):
+        self.addCleanup(setattr, nodes, "ENGINE", nodes.ENGINE)
+        with unittest.mock.patch.object(vulkan, "card", lambda: ("Radeon RX 580 Series", 4 * vulkan.GB)):
+            nodes.ENGINE = self.engine = vulkan.Engine(vulkan.find())
+        if os.path.exists(self.asked_file):
+            os.remove(self.asked_file)
+
+    def asked(self):
+        with open(self.asked_file) as f:
+            return [json.loads(x) for x in f]
+
+    def value(self, name, run=-1):
+        a = self.asked()[run]
+        return a[a.index(name) + 1]
+
+    def test_the_program_is_found_and_the_card_named(self):
+        self.assertEqual(self.engine.program, self.program)
+        self.assertEqual(self.engine.devices()[0]["name"], "Radeon RX 580 Series (4 GB, Vulkan)")
+        self.assertNotIn("dpmpp_sde", nodes.SAMPLING["sampler_name"]())
+
+    def test_a_picture(self):
+        got, job, info = draw(picture("v-sd15.safetensors", [("my styles/v sd15.safetensors", 0.8)], steps=4))
+        self.assertEqual((tuple(got.shape), round(float(got.mean()) * 255)), ((1, 64, 64, 3), 90))
+        self.assertEqual([s for s in job.steps if s[1] == 4], [(i, 4) for i in range(5)])   # not the bars for loading and the VAE
+        self.assertGreater(job.previews, 1)
+        self.assertIn("prompt", info)   # so the page can read the settings back
+        self.assertEqual(self.value("-p"), "1girl, blue hair<lora:my styles/v sd15.safetensors:0.8000>")
+        self.assertEqual((self.value("--clip-skip"), self.value("-s"), self.value("--sampling-method"), self.value("--type")), ("2", "1", "euler", "f16"))
+        noise = sampling.schedule(sampling.Noise(), "normal", 4)
+        torch.testing.assert_close(torch.tensor([float(x) for x in self.value("--sigmas").split(",")]), noise.float(), rtol=1e-4, atol=1e-4)
+        self.assertNotIn("--disable-image-metadata", self.asked()[0])   # this one doesn't know it
+        self.assertEqual(os.listdir(paths.get_temp_directory()), [])
+
+    def test_two_pictures_in_a_strange_size(self):
+        g = picture("v-sd15.safetensors", steps=2)
+        g["7"]["inputs"].update(width=72, height=104, batch_size=2)
+        got, job, _ = draw(g)
+        self.assertEqual((self.value("-W"), self.value("-H"), self.value("-b")), ("128", "128", "2"))
+        self.assertEqual(got.shape, (1, 104, 72, 3))
+        self.assertEqual((len(job.images), job.steps[-1]), (2, (4, 4)))
+
+    def test_sdxl_gets_its_text_projection_the_right_way_round(self):
+        seen = []
+
+        def look(engine, job, args, *a, run=vulkan.Engine.run):
+            from safetensors.torch import load_file
+            seen.append(load_file(os.path.join(paths.base, args[args.index("--clip_g") + 1])))
+            return run(engine, job, args, *a)
+        with unittest.mock.patch.object(vulkan.Engine, "run", look):
+            draw(picture("v-sdxl.safetensors", [("my styles/v sdxl.safetensors", 1.0)]))
+        torch.testing.assert_close(seen[0]["text_projection.weight"], self.weights["sdxl"][vulkan.PROJECTION].T)
+        self.assertEqual(self.value("--lora-apply-mode"), "at_runtime")
+
+    def test_a_small_pc_gets_sdxl_compressed(self):
+        for ram, kind in ((8, "q8_0"), (16, "f16")):
+            with unittest.mock.patch.object(vulkan, "memory_of_pc", lambda: ram * vulkan.GB):
+                self.engine.free()
+                self.assertEqual((self.engine.load(paths.get_full_path("checkpoints", "v-sdxl.safetensors")).type,
+                                  self.engine.load(paths.get_full_path("checkpoints", "v-sd15.safetensors")).type), (kind, "f16"))
+
+    def test_from_a_picture_and_with_a_mask(self):
+        from PIL import Image
+        Image.new("RGB", (72, 64), (200, 30, 30)).save(os.path.join(paths.get_input_directory(), "ref.png"))
+        g = picture("v-sd15.safetensors", **{"20": {"class_type": "LoadImage", "inputs": {"image": "ref.png"}},
+                    "21": {"class_type": "SetLatentNoiseMask", "inputs": {"samples": ["22", 0], "mask": ["20", 1]}},
+                    "22": {"class_type": "VAEEncode", "inputs": {"pixels": ["20", 0], "vae": ["1", 2]}}})
+        g["8"]["inputs"].update(latent_image=["21", 0], denoise=0.5)
+        self.assertEqual(draw(g)[0].shape, (1, 64, 72, 3))
+        self.assertEqual((self.value("--strength"), self.value("-W")), ("1", "128"))
+        self.assertIn("--mask", self.asked()[0])
+        self.assertLess(float(self.value("--sigmas").split(",")[0]), 5)   # starts from the picture, not from pure noise
+
+    def test_stop_ends_the_program(self):
+        class Stops(Job):
+            def check(self, t=[]):
+                t.append(1)
+                if len(t) > 8:
+                    raise graph.Interrupted()
+        with self.assertRaises(graph.Interrupted):
+            draw(picture("v-sd15.safetensors", prompt="hang"), job=Stops())
+        self.assertIsNotNone(self.engine.running.poll())
+
+    def test_smaller_parts_when_the_card_is_full(self):
+        draw(picture("v-sd15.safetensors", prompt="toobig"))
+        self.assertEqual([self.value("--max-vram", i) for i in (0, 1)], ["2.8", "1.68"])
+        draw(picture("v-sd15.safetensors", prompt="toobig again"))
+        self.assertEqual(len(self.asked()), 3)   # it remembers
+
+    def test_what_goes_wrong_is_said(self):
+        ck, other = "v-sd15.safetensors", {"class_type": "LoraLoader", "inputs": {"model": ["1", 0], "clip": ["1", 1], "strength_model": 1, "strength_clip": 0.5}}
+        uneven = picture(ck, [("my styles/v sd15.safetensors", 1)])
+        uneven["30"]["inputs"].update(other["inputs"])
+        for g, words in ((picture(ck, prompt="broken"), "something broke"), (picture(ck, [("v-other.safetensors", 1)]), "no layer of the model matches"),
+                         (uneven, "same strength"), (picture(ck, prompt="embedding:easy"), "textual inversions")):
+            with self.assertRaisesRegex(Exception, words):
+                draw(g)
+        with unittest.mock.patch.object(vulkan.os, "name", "nt"), self.assertRaisesRegex(ValueError, "plain letters"):
+            vulkan.file_arg("models/checkpoints/größe.safetensors")
+        self.assertIn("vc_redist", self.engine.reason(3221225781, ""))
+        with self.assertRaises(vulkan.Unusable):
+            vulkan.Engine(os.path.join(TMP.name, "nothing-here"))
+
+    def test_prompts_mean_the_same(self):
+        for typed, sent in (("a cat", "a cat"), ("(red:1.3) hat", "(red:1.300) hat"), ("((red))", "(red:1.210)"), (r"rem \(re:zero\)", r"rem \(re:zero)"),
+                            ("[soft] BREAK light", "soft break light"), ("<lora:x:1> a", "< lora:x:1> a"), (r"(a \(b\) c:0.8)", r"(a \(b:0.800))( c:0.800)")):
+            self.assertEqual(vulkan.prompt_arg(typed), sent)
+
+    def test_upscaling(self):
+        from PIL import Image
+        from spandrel.architectures.ESRGAN import ESRGAN
+        os.makedirs(os.path.join(paths.models_dir, "upscale_models"), exist_ok=True)
+        torch.save(ESRGAN(num_filters=8, num_blocks=1, scale=4).state_dict(), os.path.join(paths.models_dir, "upscale_models", "4x_v.pth"))
+        Image.new("RGB", (40, 24), (90, 120, 30)).save(os.path.join(paths.get_input_directory(), "v.png"))
+        got = draw({"1": {"class_type": "LoadImage", "inputs": {"image": "v.png"}}, "2": {"class_type": "UpscaleModelLoader", "inputs": {"model_name": "4x_v.pth"}},
+                    "3": {"class_type": "ImageUpscaleWithModel", "inputs": {"upscale_model": ["2", 0], "image": ["1", 0]}},
+                    "9": {"class_type": "SaveImage", "inputs": {"filename_prefix": "LoRA-Lab/upscaled/v", "images": ["3", 0]}}})[0]
+        self.assertEqual((got.shape, len(self.asked())), ((1, 96, 160, 3), 1))
+
+    def test_windows_tells_the_cards_memory(self):
+        cards = {"0000": {"DriverDesc": "Intel(R) HD Graphics"}, "0001": {"DriverDesc": "Radeon RX 580 Series", "HardwareInformation.qwMemorySize": 4 * vulkan.GB}, "Properties": None}
+
+        class Key(dict):
+            def __enter__(self):
+                return self
+
+            def __exit__(self, *a):
+                pass
+
+        def open_key(root, name):
+            if root == "HKLM":
+                return Key(cards)
+            if root[name] is None:
+                raise PermissionError(name)
+            return Key(root[name])
+
+        def value(key, name):
+            if name not in key:
+                raise FileNotFoundError(name)
+            return key[name], 11
+        reg = types.SimpleNamespace(HKEY_LOCAL_MACHINE="HKLM", OpenKey=open_key, QueryInfoKey=lambda k: (len(k), 0, 0), EnumKey=lambda k, i: list(k)[i], QueryValueEx=value)
+        with unittest.mock.patch.dict(sys.modules, winreg=reg), unittest.mock.patch.object(vulkan.os, "name", "nt"):
+            self.assertEqual(vulkan.card(), ("Radeon RX 580 Series", 4 * vulkan.GB))
 
 
 class Steps(unittest.TestCase):

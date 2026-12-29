@@ -204,6 +204,7 @@ try:
             return web.json_response({"error": "Bad request"}, status=400)
         if os.environ.get("LORALAB_LAUNCHER") != "1":
             return web.json_response({"error": "not_launcher"}, status=409)
+        SERVER.prompt_queue.stop()   # a drawing program still running would outlive this server
         asyncio.get_running_loop().call_later(0.5, os._exit, RESTART_EXIT_CODE)
         return web.json_response({"ok": True})
 

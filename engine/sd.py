@@ -28,6 +28,8 @@ def size_of(module):
 
 class Engine:
     """The graphics card and the one checkpoint that's loaded."""
+    samplers = list(sampling.SAMPLERS)
+
     def __init__(self, cpu=False):
         self.device = torch.device("cpu" if cpu else "cuda" if torch.cuda.is_available() else "mps" if torch.backends.mps.is_available() else "cpu")
         gpu = self.device.type != "cpu"
@@ -49,6 +51,11 @@ class Engine:
             self.free()
             self.checkpoint = Checkpoint(self, path, key)
         return self.checkpoint
+
+    def vae(self, path, name):
+        from diffusers.loaders.single_file_utils import load_single_file_checkpoint
+        # SD 1.5 and SDXL VAEs look alike inside; the picture's own checkpoint says which one it's used with.
+        return Vae(self, self.checkpoint.family if self.checkpoint else "sdxl", load_single_file_checkpoint(path), name)
 
     def free(self):
         self.checkpoint = None
@@ -338,7 +345,7 @@ class Vae:
         finally:
             self.model.use_tiling = False
 
-    def decode(self, latent):
+    def decode(self, latent, job=None):
         out = self._run(lambda x: self.model.decode(x, return_dict=False)[0], latent["samples"])
         return (out.permute(0, 2, 3, 1) / 2 + 0.5).clamp(0, 1)
 

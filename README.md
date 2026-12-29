@@ -12,7 +12,8 @@ also under **Guide** inside the app.
 
 ## What works
 
-This is an early version, with its own drawing engine built on Hugging Face's diffusers:
+This is an early version, with its own drawing engine built on Hugging Face's diffusers (NVIDIA cards and Macs) and
+stable-diffusion.cpp (AMD and Intel cards):
 
 | Works | Not yet |
 |---|---|
@@ -26,10 +27,12 @@ This is an early version, with its own drawing engine built on Hugging Face's di
 You need Python 3.11 or newer and about 6 GB of disk space for the packages. In this folder:
 
 1. Make a Python environment for it: `python -m venv kobo-env`
-2. Install PyTorch **for your graphics card** with the command [pytorch.org](https://pytorch.org/get-started/locally/)
+2. NVIDIA cards only: install PyTorch **for your card** with the command [pytorch.org](https://pytorch.org/get-started/locally/)
    gives you, using `kobo-env\Scripts\python -m pip` in place of `pip` (`kobo-env/bin/python -m pip` on Linux and macOS).
 3. `kobo-env\Scripts\python -m pip install -r requirements-app.txt`
 4. `kobo-env\Scripts\python kobo_app.py`
+
+**AMD or Intel card?** Do [the steps below](#amd-and-intel-cards) as well.
 
 The page opens by itself, at `http://127.0.0.1:8188/kobo`. Models and pictures go in a `Kobo` folder in your home folder:
 put checkpoints in `Kobo/models/checkpoints` and LoRAs in `Kobo/models/loras`.
@@ -44,7 +47,31 @@ stories are all there.
 Optional: [Ollama](https://ollama.com) for the AI writer (prompt help, stories, chat). The **Models** window pulls the
 writer model into it for you. `pip install bm25s` lets Chat and Novel recall older passages.
 
-Tested on Linux without a graphics card so far. Windows, macOS and NVIDIA cards should work but haven't been tried yet.
+### AMD and Intel cards
+
+Kōbō's PyTorch engine doesn't use these cards, and PyTorch doesn't support older ones like the RX 580 at all. Kōbō draws
+on them through Vulkan instead, with a small program you download once:
+
+1. Install the newest driver for your card from its maker's site.
+2. Download the newest file ending in `bin-win-vulkan-x64.zip` from
+   [stable-diffusion.cpp's releases](https://github.com/leejet/stable-diffusion.cpp/releases) (under **Assets**).
+3. Unzip it into `Kobo/sdcpp` in your home folder. Kōbō makes that folder the first time it starts.
+4. Start Kōbō again. Its window now says `drawing on:` and your card's name.
+
+What to expect with 4 GB, such as an RX 580:
+
+- **SD 1.5 checkpoints are the ones to use.** They fit: 512×768 needs about 2 GB.
+- **SDXL** doesn't fit, so it's drawn in parts, which is slow. With less than 12 GB of memory in the PC, Kōbō also
+  compresses it to 8 bits (6.5 GB becomes 3.9 GB), which changes pictures slightly.
+- If the card's memory runs out, Kōbō tries again in smaller parts. If the window shows the wrong size for your card, start
+  with `--vram 4`.
+- The samplers `dpmpp_sde`, `dpmpp_2m_sde` and `dpmpp_3m_sde` aren't available, and weighted words like `(red:1.3)` come
+  out a little differently than on NVIDIA cards.
+
+### Tested on
+
+Linux without a graphics card, and for AMD and Intel cards with a Vulkan driver that runs on the processor. Windows, macOS
+and real graphics cards should work but haven't been tried yet.
 
 ## Tests
 

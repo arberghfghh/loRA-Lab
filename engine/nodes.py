@@ -12,7 +12,7 @@ from PIL.PngImagePlugin import PngInfo
 from . import paths, sampling, sd
 from .graph import node
 
-ENGINE = None   # the sd.Engine, set by kobo_app.py
+ENGINE = None   # the sd.Engine or vulkan.Engine, set by kobo_app.py
 VERSION = ""
 
 
@@ -68,11 +68,7 @@ def clip_skip(job, clip, stop_at_clip_layer=-1):
 
 @node("VAELoader", choices={"vae_name": files("vae")}, stamp=stamp("vae", "vae_name"))
 def load_vae(job, vae_name):
-    from diffusers.loaders.single_file_utils import load_single_file_checkpoint
-    weights = load_single_file_checkpoint(paths.get_full_path("vae", vae_name))
-    # SD 1.5 and SDXL VAEs look alike inside; the picture's own checkpoint says which one it's used with.
-    family = ENGINE.checkpoint.family if ENGINE.checkpoint else "sdxl"
-    return (sd.Vae(ENGINE, family, weights, vae_name),)
+    return (ENGINE.vae(paths.get_full_path("vae", vae_name), vae_name),)
 
 
 @node("CLIPTextEncode")
@@ -94,7 +90,7 @@ def vae_encode(job, pixels, vae):
 
 @node("VAEDecode")
 def vae_decode(job, samples, vae):
-    return (vae.decode(samples),)
+    return (vae.decode(samples, job),)
 
 
 @node("SetLatentNoiseMask")
@@ -103,7 +99,7 @@ def noise_mask(job, samples, mask):
 
 
 # ---------- drawing ----------
-SAMPLING = {"sampler_name": lambda: list(sampling.SAMPLERS), "scheduler": lambda: list(sampling.SCHEDULERS)}
+SAMPLING = {"sampler_name": lambda: list(ENGINE.samplers), "scheduler": lambda: list(sampling.SCHEDULERS)}
 
 
 def _seed(v):
@@ -212,6 +208,8 @@ def image_invert(job, image):
 @node("ImageUpscaleWithModel")
 def upscale(job, upscale_model, image):
     """In overlapping tiles, each fading into the next, so big pictures fit on small cards."""
+    if isinstance(upscale_model, str):
+        return (ENGINE.upscale(job, upscale_model, image[..., :3]),)
     m, x, tile, lap = upscale_model, image[..., :3].permute(0, 3, 1, 2), 512, 32
     s, (h, w) = m.scale, x.shape[-2:]
     if not ENGINE.bring(m.model, 2 * sd.GB):
@@ -237,9 +235,12 @@ def upscale(job, upscale_model, image):
 @node("UpscaleModelLoader", choices={"model_name": files("upscale_models")}, stamp=stamp("upscale_models", "model_name"))
 def load_upscaler(job, model_name):
     from spandrel import ImageModelDescriptor, ModelLoader
-    m = ModelLoader().load_from_file(paths.get_full_path("upscale_models", model_name))
+    path = paths.get_full_path("upscale_models", model_name)
+    m = ModelLoader().load_from_file(path)
     if not isinstance(m, ImageModelDescriptor) or m.output_channels != 3:
         raise ValueError(f"{model_name} isn't an upscaler for pictures")
+    if hasattr(ENGINE, "upscale") and m.architecture.id == "ESRGAN" and m.scale == 4:
+        return (path,)   # the engine's own way is faster, but it only knows this kind
     return (m.eval(),)
 
 

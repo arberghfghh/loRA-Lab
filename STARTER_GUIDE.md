@@ -5,7 +5,8 @@ From nothing to your first LoRA comparison. The [full guide](web/USER_GUIDE.md) 
 ## 1. What you need
 
 - **Python 3.11 or newer** ([python.org](https://www.python.org/downloads/)), and about 6 GB of disk space for its packages.
-- An **NVIDIA graphics card**. Without one Kōbō draws on the processor, which is very slow.
+- A **graphics card**. NVIDIA works right away; AMD and Intel cards, also older ones like the RX 580, need
+  [one more download](README.md#amd-and-intel-cards). Without a card Kōbō draws on the processor, which is very slow.
 - **One drawing model**. Kōbō doesn't come with any.
 - **LoRAs** if you want to compare them (optional).
 
@@ -14,13 +15,14 @@ Kōbō is made for Windows, but this version has only been tried on Linux so far
 ## 2. Install Kōbō
 
 Download this repo (**Code → Download ZIP**, then unzip it, or `git clone`) and follow the four steps under
-[Install](README.md#install) in the README. The last one, `kobo-env\Scripts\python kobo_app.py`, is how you start Kōbō
-from then on.
+[Install](README.md#install) in the README, plus those for AMD and Intel cards if you have one.
+`kobo-env\Scripts\python kobo_app.py` is how you start Kōbō from then on.
 
 ## 3. Add a model and some LoRAs
 
 The first start makes a `Kobo` folder in your home folder. The easiest model to begin with is one **SDXL checkpoint**
-(Illustrious, Pony, NoobAI or a photo-real SDXL model), a single `.safetensors` file:
+(Illustrious, Pony, NoobAI or a photo-real SDXL model), a single `.safetensors` file. With 4 GB of graphics memory take an
+**SD 1.5 checkpoint** instead, and click **SD 1.5** in step 5:
 
 | What | Folder |
 |---|---|
@@ -79,4 +81,5 @@ it needs and its license. Downloads run in the background, one at a time.
 | *"No … model found"* | That model type has no files in Kōbō's `models` folder yet (section 3). Press **↻** after adding models. |
 | A LoRA doesn't show up | It's for another model type (an SD 1.5 LoRA isn't listed under SDXL), or it's marked adult and you're in General. |
 | A tab says it needs Ollama or a model | Install Ollama, or download that helper in **Models**. |
+| It draws on the processor (`drawing on: CPU`) although you have an AMD or Intel card | Do the [steps for those cards](README.md#amd-and-intel-cards). |
 | Out of graphics memory | Use a smaller size or fewer pictures per LoRA, and close other GPU programs. |

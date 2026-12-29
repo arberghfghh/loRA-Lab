@@ -23,6 +23,9 @@ def tokenizer():
 
 def weighted(text):
     """[(text, weight)]: (a) is 1.1 times stronger, ((a)) 1.21, (a:1.3) exactly 1.3; \\( and \\) are plain brackets."""
+    m = re.search(r"(?:^|[\s(])(embedding:[^\s()]*)", text, re.I)
+    if m:
+        raise ValueError(f'Kōbō can\'t use textual inversions yet: remove "{m[1]}" from the prompt.')
     text = text.replace("\\(", "\0").replace("\\)", "\1")
     out = []
 
@@ -59,8 +62,6 @@ def chunks(text, pad):
         rows.append(row + [(pad, 1.0)] * (LENGTH - len(row)))
     for part, w in weighted(text):
         for word in part.replace("\n", " ").split(" "):
-            if word.lower().startswith("embedding:"):
-                raise ValueError(f'Kōbō can\'t use textual inversions yet: remove "{word}" from the prompt.')
             ids = tokenizer()(word, add_special_tokens=False)["input_ids"] if word else []
             big = len(ids) >= 8
             while ids:
