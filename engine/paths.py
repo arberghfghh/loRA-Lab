@@ -1,5 +1,4 @@
-"""Where models, pictures and saved data live. Same folder names and functions as ComfyUI's folder_paths, so the rest of
-Kōbō needn't care which one it runs on, and --data can point at an existing ComfyUI folder to keep everything in it."""
+"""Where models, pictures and saved data live: everything is in one folder, Kobo in your home folder unless --data says otherwise."""
 import os
 
 base = os.path.join(os.path.expanduser("~"), "Kobo")

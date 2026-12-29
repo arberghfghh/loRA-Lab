@@ -1,4 +1,4 @@
-# Character library: one JSON file in ComfyUI's user folder, shared by every Kōbō window and device.
+# Character library: one JSON file in Kōbō's user folder, shared by every Kōbō window and device.
 # Characters are saved one at a time (upsert), so two devices editing different characters don't clash.
 import json
 import os
@@ -7,11 +7,11 @@ import threading
 import time
 import uuid
 
-import folder_paths
+from kobo_engine import paths as folders
 
 from .llm import BLOCKED_TAGS
 
-PATH = os.path.join(folder_paths.get_user_directory(), "default", "lora-lab-characters.json")
+PATH = os.path.join(folders.get_user_directory(), "default", "lora-lab-characters.json")
 ENGINES = {"any", "sdxl", "sd15", "anima", "klein", "zimage"}
 MAX_CHARACTERS, MAX_IMAGES, MAX_LORAS, MAX_PROMPTS = 200, 300, 10, 20
 MODES = ("general", "adult")

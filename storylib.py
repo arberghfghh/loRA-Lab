@@ -1,5 +1,5 @@
 # Stories: a novel told in 100+ images of one character, planned chapter by chapter by the prompt writer.
-# One JSON file per story in ComfyUI's user folder, shared by every Kōbō window and device. Story images
+# One JSON file per story in Kōbō's user folder, shared by every Kōbō window and device. Story images
 # stay out of the character's gallery (it keeps only the last 300 and feeds "Learn this character").
 import json
 import os
@@ -8,11 +8,11 @@ import threading
 import time
 import uuid
 
-import folder_paths
+from kobo_engine import paths as folders
 
 from .llm import BLOCKED_TAGS
 
-DIR = os.path.join(folder_paths.get_user_directory(), "default", "lora-lab-stories")
+DIR = os.path.join(folders.get_user_directory(), "default", "lora-lab-stories")
 MODES = ("general", "adult", "story")
 LEVELS = ("safe", "spicy", "nude", "strip")
 MAX_CHAPTERS, MAX_SCENES, MAX_VARIANTS = 41, 300, 12

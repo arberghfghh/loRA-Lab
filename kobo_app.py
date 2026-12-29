@@ -1,9 +1,6 @@
-"""Kōbō as an app of its own, without ComfyUI:  python kobo_app.py
+"""Starts Kōbō:  python kobo_app.py
 
-It keeps models, pictures and everything you save in one folder (Kobo in your home folder). Coming from ComfyUI? Point
---data at your ComfyUI folder and your models, pictures, characters and stories are all there:
-    python kobo_app.py --data C:\\ComfyUI
-"""
+It keeps models, pictures and everything you save in one folder: Kobo in your home folder, or the one --data names."""
 import argparse
 import importlib
 import importlib.util
@@ -13,7 +10,6 @@ import socket
 import subprocess
 import sys
 import threading
-import types
 import webbrowser
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -21,7 +17,7 @@ RESTART = 75   # the ↻ Restart button ends the server with this code
 
 
 def options():
-    p = argparse.ArgumentParser(prog="kobo_app.py", description="Kōbō, without ComfyUI")
+    p = argparse.ArgumentParser(prog="kobo_app.py", description="Kōbō: draw pictures on your own computer")
     p.add_argument("--data", help="folder for models, pictures and saved data (default: Kobo in your home folder)")
     p.add_argument("--models", help="models folder, when it isn't inside --data")
     p.add_argument("--port", type=int, default=8188)
@@ -58,10 +54,7 @@ def make_app(data=None, models=None, port=8188, listen="127.0.0.1", names=(), cp
     engine_module("graph")
     server = engine_module("server")
     s = server.Server(port, listen, names)
-    # The rest of Kōbō asks for these two by the names they have in ComfyUI.
-    sys.modules["folder_paths"] = paths
-    sys.modules["server"] = types.SimpleNamespace(PromptServer=types.SimpleNamespace(instance=s))
-    os.environ["ASA_LAB_EDITION"], os.environ["ASA_LAB_VERSION"] = "standalone", server.VERSION
+    server.INSTANCE = s   # the package adds its routes to this one
     package()
     sd, nodes = engine_module("sd"), engine_module("nodes")
     s.engine = nodes.ENGINE = sd.Engine(cpu)
@@ -71,7 +64,7 @@ def make_app(data=None, models=None, port=8188, listen="127.0.0.1", names=(), cp
 
 def serve(o):
     if sys.version_info < (3, 11):
-        sys.exit(f"Kōbō without ComfyUI needs Python 3.11 or newer; this is {sys.version.split()[0]}.")
+        sys.exit(f"Kōbō needs Python 3.11 or newer; this is {sys.version.split()[0]}.")
     needed = ("aiohttp", "torch", "diffusers", "transformers", "peft", "accelerate", "spandrel", "scipy", "PIL", "numpy", "safetensors")
     missing = [m for m in needed if importlib.util.find_spec(m) is None]
     if missing:
@@ -79,12 +72,12 @@ def serve(o):
                  f'"{sys.executable}" -m pip install -r "{os.path.join(HERE, "requirements-app.txt")}"')
     with socket.socket() as probe:
         if probe.connect_ex(("127.0.0.1" if o.listen in ("0.0.0.0", "::") else o.listen, o.port)) == 0:
-            sys.exit(f"Something is already running on port {o.port} (ComfyUI, or Kōbō itself?). Close it, or start Kōbō with --port {o.port + 1}.")
+            sys.exit(f"Something is already running on port {o.port} (Kōbō itself?). Close it, or start Kōbō with --port {o.port + 1}.")
     from aiohttp import web
     app, s = make_app(o.data, o.models, o.port, o.listen, o.name, o.cpu)
     url = f"http://{'127.0.0.1' if o.listen in ('0.0.0.0', '::') else o.listen}:{o.port}/kobo"
     logging.info("[Kobo] drawing on: %s", s.engine.devices()[0]["name"])
-    logging.info("[Kobo] models and pictures: %s", sys.modules["folder_paths"].base)
+    logging.info("[Kobo] models and pictures: %s", engine_module("paths").base)
     logging.info("[Kobo] open %s", url)
     if not o.no_browser and os.environ.get("KOBO_RESTARTED") != "1":
         threading.Timer(1.5, webbrowser.open, [url]).start()

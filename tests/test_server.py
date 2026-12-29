@@ -27,8 +27,17 @@ class Server(unittest.IsolatedAsyncioTestCase):
             return r.status, await r.json()
 
 
+class Start(Server):
+    async def test_every_module_loads_and_the_page_gets_its_routes(self):
+        kobo = stub.load()
+        self.assertEqual([k for k, v in vars(kobo).items() if type(v).__name__ == "_Missing"], [])
+        self.assertGreater(len([r for r in self.client.app.router.routes() if "/lora-lab/" in r.resource.canonical]), 100)
+        r = await self.client.get("/lora-lab/edition")
+        self.assertEqual((await r.json())["engines"], ["sdxl", "sd15"])
+
+
 class OnlyOnThisPc(Server):
-    """Whoever picks "the RPG Maker program" runs it with the next click, so only a page on the ComfyUI PC may."""
+    """Whoever picks "the RPG Maker program" runs it with the next click, so only a page on the PC that runs Kōbō may."""
     async def test_other_devices_and_tunnels_are_refused(self):
         for remote, headers in (("192.168.1.20", {}), ("127.0.0.1", {"Host": "kobo.example.com"}), ("127.0.0.1", {"Host": "192.168.1.5:8188"}),
                                 ("127.0.0.1", {"X-Forwarded-For": "203.0.113.9"})):

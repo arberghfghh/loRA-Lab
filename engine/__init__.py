@@ -1,4 +1,4 @@
-"""Kōbō's own server and drawing engine, so the app runs without ComfyUI. Started by kobo_app.py.
+"""Kōbō's server and drawing engine. Started by kobo_app.py.
 
 paths.py     the folders for models, pictures and saved data
 server.py    the web server: queue, progress messages, pictures, model lists

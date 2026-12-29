@@ -1,4 +1,4 @@
-"""Kōbō without ComfyUI. The drawing checks need PyTorch and diffusers (requirements-app.txt) and are skipped without them;
+"""The server and the drawing engine. The drawing checks need PyTorch and diffusers (requirements-app.txt) and are skipped without them;
 the server's own are always run."""
 import asyncio
 import importlib.util
@@ -112,7 +112,7 @@ class Server(unittest.IsolatedAsyncioTestCase):
     async def test_jobs_it_cant_do(self):
         r = await self.client.post("/prompt", json={"prompt": {"1": {"class_type": "SaveGLB", "inputs": {}}}})
         self.assertEqual(r.status, 400)
-        self.assertIn("Image to 3D doesn't work", (await r.json())["error"]["message"])
+        self.assertIn("Image to 3D isn't in Kōbō yet", (await r.json())["error"]["message"])
 
     async def test_other_web_sites_are_kept_out(self):
         host = f"127.0.0.1:{self.client.port}"

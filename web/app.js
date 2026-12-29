@@ -392,7 +392,7 @@ function renderSettings() {
     b.style.display = mode !== "story" || STORY_ENGINES.includes(b.dataset.e) ? "" : "none";
     b.dataset.about ||= b.title;
     b.disabled = !canDraw(b.dataset.e);
-    b.title = b.disabled ? `${ENGINE_LABEL[b.dataset.e]} doesn't work in Kōbō's own engine yet` : b.dataset.about;
+    b.title = b.disabled ? `${ENGINE_LABEL[b.dataset.e]} isn't in Kōbō yet` : b.dataset.about;
   }
   renderEngineThumbs(); renderPose(); renderSeq(); renderExtras();
   $("engineHint").textContent = {
@@ -694,7 +694,7 @@ function refLatent(g, vae, toOutputSize, r, base = 20) {
   g[enc] = { class_type: "VAEEncode", inputs: { pixels: [scale, 0], vae } };
   return [enc, 0];
 }
-// IP-Adapter (optional ComfyUI_IPAdapter_plus node pack): SDXL uses Image 2 as a "look like this" reference.
+// IP-Adapter (not in the engine yet): SDXL uses Image 2 as a "look like this" reference.
 const ipaAvailable = () => lists.ipadapter.length > 0 && lists.clipVision.length > 0;
 const ipaActive = () => !plainGraph && S.engine === "sdxl" && ipaAvailable() && !!(S.extraRefs || [])[0];
 function ipaFiles() {
@@ -825,7 +825,7 @@ function childWord(text) {   // the first child-related word in the text, or ""
   const m = t.match(CHILD_WORDS) || (adultMode() ? t.match(TEEN_WORDS) || t.match(CHILD_CHARS) : null);
   return m ? m[0] : "";
 }
-// An error that is Kōbō's own "no", not ComfyUI rejecting the job.
+// An error that is Kōbō's own "no", not the server refusing the job.
 const refusal = (msg) => Object.assign(new Error(msg), { refused: true });
 // Tag prompts lose the child-related tags (added to `left`, to tell the user). The sentence models (photo) refuse the
 // prompt instead: without the word, the rest of the sentence ("… on a swing at the playground") can still draw a child.
@@ -879,7 +879,7 @@ function applyOrientation(o) {
 // Extra detail (Detail Daemon nodes): the model is told the noise is a little lower than it is in the middle steps, so it
 // adds finer detail. It wraps the sampler, so these pictures are drawn with SamplerCustom instead of KSampler.
 const detailAmount = () => lists.detailDaemon && S.engine !== "klein" ? Number(S.detail) || 0 : 0;
-// Anima TeaCache presets from ComfyUI-Anima-TeaCache's README, per sampler: [threshold, start, end]. Other samplers: off.
+// Anima TeaCache presets, per sampler: [threshold, start, end]. Other samplers: off.
 const TEACACHE = { er_sde: { safe: [0.15, 0, 1], fast: [0.2, 0, 1] }, euler: { safe: [0.05, 0, 1], fast: [0.075, 0.3, 1] },
   euler_ancestral: { safe: [0.75, 0, 0.75], fast: [0.85, 0, 0.75] } };
 const teaCachePreset = (e) => lists.teaCache && S.engine === "anima" ? (TEACACHE[e.sampler] || {})[S.teaCache ?? "fast"] || null : null;
@@ -1093,7 +1093,7 @@ function buildGraph(lora, seed, prefix, opts = {}) {
     const [l, r] = halves.map(h => animaArtists(pcText(h)));
     g["5"] = { class_type: "PCTextEncode", inputs: { clip, text: `${pcText(pos)} COUPLE(0 0.5) ${l} COUPLE(0.5 1) ${r}` } };
     if (S.engine === "anima") { g["5a"] = { class_type: "PCAnimaAttnCouplePatch", inputs: { model } }; model = ["5a", 0]; }
-    // Prompts with hooks make ComfyUI 0.38 load SDXL the old way, which then mixes fp16 inputs with bf16 weights unless
+    // Prompts with hooks load SDXL the old way, which then mixes fp16 inputs with bf16 weights unless
     // the compute type is set (tested 2026-11-05). That way is also slower: about twice the time per picture.
     else { g["5d"] = { class_type: "ModelComputeDtype", inputs: { model, dtype: "fp16" } }; model = ["5d", 0]; }
   }
@@ -1141,7 +1141,7 @@ function buildGraph(lora, seed, prefix, opts = {}) {
 }
 
 function nodeErrorText(body) {
-  if (!body) return "";   // not from ComfyUI: callers show err.message
+  if (!body) return "";   // not from the server: callers show err.message
   const parts = [];
   if (body.error) parts.push(body.error.message + (body.error.details ? ": " + body.error.details : ""));
   for (const ne of Object.values(body.node_errors || {})) for (const er of ne.errors || []) parts.push(`${ne.class_type}: ${er.message}${er.details ? " — " + er.details : ""}`);
@@ -1915,7 +1915,7 @@ async function analyzeRef(file, { upload = true, quiet = false } = {}) {
 }
 
 // ---------- reference image as a starting point ----------
-// The image goes into ComfyUI's input/lora-lab folder so LoadImage can read it.
+// The image goes into the input/lora-lab folder so LoadImage can read it.
 async function uploadRef(file) {
   const ext = ((/\.(png|jpe?g|webp|bmp|gif)$/i.exec(file.name || "") || [".png"])[0]).toLowerCase();
   const fd = new FormData();
@@ -1964,7 +1964,7 @@ function renderRefGen() {
   b.style.display = shape && (shape.w !== S.w || shape.h !== S.h) ? "" : "none";
   if (shape) b.textContent = `Match the image's shape (${shape.w} × ${shape.h})`;
 }
-// After a reload, bring back the last reference image from ComfyUI's input folder.
+// After a reload, bring back the last reference image from the input folder.
 async function showStoredRef() {
   const r = S.refUpload;
   if (!r) return;
@@ -1979,7 +1979,7 @@ $("useRef").onchange = () => { S.useRef = $("useRef").checked; save(); renderRef
 $("denoise").addEventListener("input", () => { S.denoise = Number($("denoise").value); $("denoiseV").textContent = S.denoise.toFixed(2); save(); });
 $("kleinRefMode").onchange = () => { S.kleinRefMode = $("kleinRefMode").value; save(); renderRefGen(); };
 
-// Extra Klein reference slots (uploaded to ComfyUI's input/lora-lab like the main reference).
+// Extra Klein reference slots (uploaded to input/lora-lab like the main reference).
 let extraSlot = 0;
 function renderExtraRefs() {
   const box = $("extraRefs"); box.innerHTML = "";
@@ -2698,7 +2698,7 @@ $("refClear").onclick = () => {
 };
 
 // ---------- tag library ----------
-// Stored on the ComfyUI machine, so every window and device shares one library.
+// Stored on the Kōbō PC, so every window and device shares one library.
 const LIB_ALL = "All";
 let lib = null, libCat = store.get("libCat", LIB_ALL), libEditing = false, libSynced = false, libSaveTimer = null;
 let libSort = null, libSorting = false;   // libSort: category name -> pasted tags waiting in the preview
@@ -2907,7 +2907,7 @@ $("prompt").addEventListener("input", () => { clearTimeout(libPromptTimer); libP
 document.addEventListener("visibilitychange", () => { if (!document.hidden && !libEditing && !libSaveTimer) loadLibrary(); });
 
 // ---------- tag finder ----------
-// Related booru tags for a main tag, from the TagFinder app; the ComfyUI server does the searching.
+// Related booru tags for a main tag, from the TagFinder app; the server does the searching.
 // sfw=1 (General workspace) makes the server use safe ratings and skip adult-only sites.
 let tfSites = [], tfResults = [], tfView = null;
 const tfQuery = (o) => new URLSearchParams({ ...o, sfw: mode === "general" ? "1" : "0" }).toString();
@@ -3168,7 +3168,7 @@ document.addEventListener("focusout", (ev) => { if (ev.target === acField) acClo
 document.addEventListener("scroll", (ev) => { if (acField && ev.target !== acBox) acClose(); }, true);
 
 // ---------- characters ----------
-// Stored on the ComfyUI machine (shared by every device). The active character's tags go before the prompt,
+// Stored on the Kōbō PC (shared by every device). The active character's tags go before the prompt,
 // their LoRAs are stacked under every column's LoRA, and their reference image can replace the panel's.
 let chars = [], charsLoaded = false, editId = store.get("charEdit", null), lastCharField = null, tab = store.get("tab", "results");
 const charSaveTimers = {};
@@ -3279,7 +3279,7 @@ document.addEventListener("keydown", (ev) => { if (ev.key === "Escape" && !$("mo
 // ---------- 🔍 image info: how a picture was made ----------
 // The server (imageinfo.py) reads what the app left in the file; this shows it, says which models and LoRAs are installed
 // here, and can load it all into Image Generation. 🏷 Find tags runs the image tagger for pictures with nothing in them.
-let info = null, infoSrc = null;   // infoSrc: the dropped File, or { filename, subfolder, type } of an image ComfyUI has
+let info = null, infoSrc = null;   // infoSrc: the dropped File, or { filename, subfolder, type } of an image Kōbō has
 const fileKey = (n) => stem(n).toLowerCase().replace(/[\s_.-]+/g, "");
 const localFile = (name, pool) => { const k = fileKey((name || "").replace(/\s*\([^)]*\)$/, "")); return k ? pool.find(n => fileKey(n) === k) || null : null; };
 const modelPool = () => [...lists.checkpoints, ...lists.diffusion_models, ...lists.unet, ...lists.unet_gguf];
@@ -3404,7 +3404,7 @@ $("iiDrop").addEventListener("drop", async (ev) => {
 });
 
 // ---------- train a LoRA ----------
-// Datasets live in input/lora-training/<name> on the ComfyUI machine. The server builds the training graph (settings
+// Datasets live in input/lora-training/<name> on the Kōbō PC. The server builds the training graph (settings
 // measured on this GPU), checks every image with the tagger first and writes the finished LoRA's training metadata.
 const TRAIN_SPEED = { sd15: 1.2, sdxl: 5.3, anima: 4.8 };   // seconds per step measured on this 6 GB GPU (Anima at 768 px)
 const TRAIN_KINDS = {
@@ -3782,10 +3782,10 @@ $("learnSteps").addEventListener("input", () => { $("learnSteps").dataset.touche
 $("learnGo").onclick = startLearn;
 $("learnCkpt").addEventListener("change", () => { const c = editChar(); if (c) $("learnSwitch").checked = c.engine !== learnFamily(); renderLearn(); });
 
-// ---------- image -> 3D (ComfyUI's built-in Hunyuan3D nodes) ----------
+// ---------- image -> 3D (Hunyuan3D, not in the engine yet) ----------
 // The checkpoint lives in models/checkpoints (we use a 3d/ subfolder) and is loaded with ImageOnlyCheckpointLoader.
 function is3dCheckpoint(n) { return /hunyuan.?3d/i.test(n || "") || /^3d[\\/]/i.test(n || ""); }
-// Based on ComfyUI's official Hunyuan3D 2.0 / 2.1 templates (2.0's note recommends CFG 4–8).
+// Hunyuan3D 2.0 / 2.1; 2.0 recommends CFG 4–8.
 const M3_DEFAULTS = {
   v20: { steps: 20, cfg: 6, latent: 3072, crop: "none" },
   v21: { steps: 30, cfg: 5, latent: 4096, crop: "center" },
@@ -4294,8 +4294,7 @@ function renderFaceLock(ch) {
   else if (on && support === "klein") text = `Klein copies ${ch.name}'s face from the reference image.`;
   else if (on && support === "panel") text = `Anima draws ${ch.name} beside the reference image and keeps only the new picture, so each image takes about twice as long. Hair, face and eyes carry over well; small marks can still vary.`;
   else if (on && S.engine === "anima") text = `Keep face on Anima is paused while the Reference image or a sketch pose is in use.`;
-  else if (on && S.engine === "sdxl") text = "Keeping the face on SDXL needs the IP-Adapter node pack with ip-adapter-plus-face_sdxl_vit-h and a ViT-H CLIP vision model.";
-  else if (on) text = `${ENGINE_LABEL[S.engine]} can't copy a face from an image, so only ${ch.name}'s tags are used and the face will vary between images. Use an SDXL model (Illustrious, NoobAI, Pony) or Klein to keep it the same.`;
+  else if (on) text = `Keeping the same face isn't in Kōbō yet, so only ${ch.name}'s tags are used and the face will vary between images.`;
   note.textContent = text; note.style.display = text ? "" : "none";
   $("faceWrap").style.display = ch.ref && on && support === "ipa" ? "" : "none";
   $("faceWeight").value = S.faceWeight; $("faceWeightV").textContent = Number(S.faceWeight).toFixed(2);
@@ -4649,7 +4648,7 @@ document.addEventListener("visibilitychange", () => {
 
 // ---------- stories (Story workspace) ----------
 // The prompt writer plans a story (title, cover, chapter outline, then each chapter's scenes) and it is saved on the
-// ComfyUI machine (user/default/lora-lab-stories). Every scene is drawn with the story's character, the Model panel's
+// Kōbō PC (user/default/lora-lab-stories). Every scene is drawn with the story's character, the Model panel's
 // model and ticked LoRAs; finished images go into the story file, never into the character's gallery.
 let stories = [], storyCur = null, storyWriting = false, storySaveTimer = null;
 const STORY_LEVEL_LABEL = { safe: "General", spicy: "Explicit 18+", nude: "Nude 18+", strip: "Dressed → nude 18+" };
@@ -5048,7 +5047,7 @@ $("stIdea").addEventListener("keydown", (ev) => { if (ev.key === "Enter") $("stI
 
 // ---------- game story ----------
 // The script of a game, text only: six parts, each written by the prompt writer with the other parts as context and
-// shown as Markdown you can edit. Saved on the ComfyUI PC (user/default/lora-lab-games). Writing goes on in the
+// shown as Markdown you can edit. Saved on the Kōbō PC (user/default/lora-lab-games). Writing goes on in the
 // background when you leave the game, so the game being written stays one object (gameJob.g) until it's done.
 const GAME_PARTS = [["overview", "Overview"], ["world", "World"], ["characters", "Characters"], ["plot", "Main story"], ["quests", "Quests"], ["dialogue", "Dialogue"]];
 let games = [], gameCur = null, gameJob = null, gameSaveTimer = null;   // gameJob: { g, key, note, stop } while the writer is busy
@@ -5278,7 +5277,7 @@ $("gmWrite").onclick = newGame;
 // 3-6 panels (shot, who is in it, the picture, narration, dialogue); every panel gets a tag prompt from the prompt writer
 // and is drawn with the model and  on the right. The page is put together here: a panel layout, each picture
 // cropped into its panel and the words lettered in speech bubbles you can drag. Downloads as PNG pages, PDF or CBZ.
-// Saved on the ComfyUI PC (user/default/lora-lab-manga); panel pictures only change through /manga/image and /manga/drop.
+// Saved on the Kōbō PC (user/default/lora-lab-manga); panel pictures only change through /manga/image and /manga/drop.
 let mangas = [], mangaCur = null, mangaJob = null, mangaSaveTimer = null;   // mangaJob: { m, note, stop } while the writer is busy
 const MG_W = 1000, MG_H = 1414, MG_M = 44, MG_G = 14;   // page, margin and gutter in page units (B5 proportions)
 // Panel layouts per panel count, in reading order, as [x, y, w, h] of the page inside its margins (left to right;
@@ -5865,7 +5864,7 @@ $("mgWrite").onclick = newManga;
 // ---------- novel ----------
 // A novel, text only: the writer plans it first (premise, characters, setting, a line or two per chapter), then writes
 // the chapters one by one, each with the plan and the end of the chapter before it. Everything is a text box you can
-// edit. Saved on the ComfyUI PC (user/default/lora-lab-novels). Writing goes on in the background when you leave the
+// edit. Saved on the Kōbō PC (user/default/lora-lab-novels). Writing goes on in the background when you leave the
 // novel, so the novel being written stays one object (novelJob.n) until it's done.
 let novels = [], novelCur = null, novelJob = null, novelSaveTimer = null;   // novelJob: { n, key, note, stop } while the writer is busy
 const NOVEL_WORDS = { short: 1200, medium: 1600, long: 2000 };
@@ -6032,7 +6031,7 @@ $("nvWrite").onclick = newNovel;
 // call you, and optionally one of your characters for their picture, look and memory) and any number of chats. The
 // writer learns from the chats: new messages are folded into "What they remember" (when you leave a chat, start a new
 // one, every CHAT_LEARN_EVERY messages, or with 🧠 Learn now), and every chat starts from that memory. Saved on the
-// ComfyUI PC (user/default/lora-lab-chat); the server adds the messages, the page only edits the sheet.
+// Kōbō PC (user/default/lora-lab-chat); the server adds the messages, the page only edits the sheet.
 let chatChars = [], chatCur = null, chatOpen = "", chatJob = null, chatLearning = "", chatSaveTimer = null;   // chatJob: { c, chat, ctrl, text }
 const CHAT_LEARN_EVERY = 20;
 const chatError = (err, what) => ROUTE_MISSING.test(err.message) ? "Restart Kōbō once to enable Chat." : `${what}: ${err.message}`;
@@ -6710,7 +6709,7 @@ function gameArtCard(g, a, job) {
 }
 
 // ---------- RPG Maker ----------
-// Finds RPG Maker MV / MZ and its projects on the ComfyUI PC. While a game has no project, the list is checked every
+// Finds RPG Maker MV / MZ and its projects on the Kōbō PC. While a game has no project, the list is checked every
 // few seconds, so a project made in RPG Maker shows up (and is linked) by itself. 🔨 Build writes the story and its
 // art into the linked project; its data folder is backed up first.
 let rpgStatus = null, rpgTimer = null, rpgSeen = null, rpgGen = 0, rpgBuilding = false;
@@ -7326,7 +7325,7 @@ function renderPose() {
   if (shape) $("poseShape").textContent = `Match the sketch's shape (${shape.w} × ${shape.h})`;
   const img2img = refActive() && !(S.engine === "klein" && S.kleinRefMode === "reference");
   const onlyPose = S.poseKind === "pose";
-  let note = edition.engines && !sup ? "Following a sketch or pose doesn't work in Kōbō's own engine yet."
+  let note = edition.engines && !sup ? "Following a sketch or pose isn't in Kōbō yet."
     : sup === "cn" ? `Using ${stem(poseNet().name)}${onlyPose ? " on the skeleton SDPose finds in the picture" : ""}.`
     : sup === "lllite" ? `Using ${stem(animaPatch())} (Anima ControlNet-LLLite).`
     : sup === "klein" ? "Klein reads the sketch as an extra reference image for the pose and expression."
@@ -7494,8 +7493,8 @@ $("newImage").onclick = () => { showTab("results"); $("canvas").scrollTo({ top: 
 const applyNav = () => document.body.classList.toggle("navmin", !!store.get("navmin", false));
 $("sideToggle").onclick = () => { store.set("navmin", !store.get("navmin", false)); applyNav(); };
 applyNav();
-// ↻ Restart: the Kōbō app restarts ComfyUI (server changes), then the page reloads (page changes).
-// If ComfyUI wasn't started by the Kōbō app, only the page can be reloaded.
+// ↻ Restart: kobo_app.py restarts the server, then the page reloads (page changes).
+// If the server was started another way, only the page can be reloaded.
 $("restartBtn").onclick = async () => {
   const q = await api("/queue").catch(() => null);
   const busy = q ? q.queue_running.length + q.queue_pending.length : 0;
@@ -7509,7 +7508,7 @@ $("restartBtn").onclick = async () => {
       : "Couldn't restart Kōbō: " + err.message + ". Reloading the page.");
     return setTimeout(() => location.reload(), 2500);
   }
-  // Wait for ComfyUI to go down and come back, then reload.
+  // Wait for the server to go down and come back, then reload.
   const t0 = Date.now();
   let wentDown = false;
   while (Date.now() - t0 < 300000) {
@@ -7532,7 +7531,7 @@ $("devBtn").onclick = async () => {
   if (!info) return dlg.replaceChildren(el("h3", { text: "Open Kōbō on another device" }),
     el("p", { text: "This needs the newer Kōbō server. Press ↻ Restart once, then try again." }), close);
   if (!info.lan || !info.urls.length) return dlg.replaceChildren(el("h3", { text: "Open Kōbō on another device" }),
-    el("p", { text: info.note ? info.note : info.lan ? "This computer isn't connected to a network right now." : "Kōbō only accepts this computer at the moment. Start it with --listen 0.0.0.0 (the Kōbō app does this) so phones and other PCs on your Wi-Fi can connect." }), close);
+    el("p", { text: info.note ? info.note : info.lan ? "This computer isn't connected to a network right now." : "Kōbō only accepts this computer at the moment. Start it with --listen 0.0.0.0 so phones and other PCs on your Wi-Fi can connect." }), close);
   const url = info.urls[0];
   const qr = el("img", { class: "qr", alt: "QR code for " + url, src: "/lora-lab/devices/qr?text=" + encodeURIComponent(url) });
   qr.onerror = () => qr.remove();
@@ -7540,7 +7539,7 @@ $("devBtn").onclick = async () => {
     el("p", { text: "Scan with your phone's camera, or type the address into any browser on the same Wi-Fi." }), qr,
     ...info.urls.map(u => el("div", { class: "devurl" }, el("code", { text: u }),
       el("button", { class: "btn sm", text: "Copy", onclick: async () => (await copyText(u)) ? toast("Address copied", true) : toast("Couldn't copy: select the address instead.") }))),
-    // On a cloud GPU (Kōbō Cloud, info.note set) other devices go through the PC's SSH tunnel instead of ComfyUI.
+    // On a cloud GPU (Kōbō Cloud, info.note set) other devices go through the PC's SSH tunnel.
     el("ol", {}, el("li", { text: info.note ? "Keep the PC that started the cloud GPU on, with its SSH window open; pictures are still made on the cloud GPU."
         : "Keep this computer on and Kōbō running; everything still runs on this PC's GPU." }),
       el("li", { text: "On a phone, use the browser menu → Add to Home screen to get a Kōbō app icon." }),
@@ -7558,7 +7557,7 @@ $("modeMini").onclick = () => switchMode(mode === "adult" ? "general" : "adult")
 // ---------- 📦 Models ----------
 // Downloads from modelcatalog.json on the server, one at a time in the background (it keeps going with the window
 // closed). The standalone app (edition.standalone) opens this by itself while there's nothing to draw with.
-// engines / off: what Kōbō's own server draws with, and the tabs it can't run yet; both missing on ComfyUI, which does it all.
+// engines / off: the model types the engine draws with, and the tabs it can't run yet.
 let edition = { standalone: false }, mdlState = null, mdlPicked = null, mdlPolling = false;
 const mdlSize = (n) => n >= 1e9 ? (n / 1e9).toFixed(1) + " GB" : Math.max(1, Math.round(n / 1e6)) + " MB";
 const hasDrawModel = () => lists.checkpoints.some(n => !is3dCheckpoint(n)) || lists.diffusion_models.length > 0 || lists.unet_gguf.length > 0;

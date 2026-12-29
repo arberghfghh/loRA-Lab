@@ -1,43 +1,39 @@
 # Kōbō starter guide
 
-From nothing to your first LoRA comparison in about 15 minutes. The [full guide](web/USER_GUIDE.md) covers every tab.
-
-This is the way through ComfyUI, where everything works. To run Kōbō without it (SDXL and SD 1.5 only so far), see
-[Without ComfyUI](README.md#without-comfyui).
+From nothing to your first LoRA comparison. The [full guide](web/USER_GUIDE.md) covers every tab.
 
 ## 1. What you need
 
-- **ComfyUI**, a recent version (portable, desktop or a git install), with Python 3.10 or newer.
-- **Windows** is what Kōbō is made on. It loads on Linux too, but is less tested there; macOS is untested.
-- An **NVIDIA GPU**. 6 GB of graphics memory is enough; SDXL takes about 20–60 s a picture there.
+- **Python 3.11 or newer** ([python.org](https://www.python.org/downloads/)), and about 6 GB of disk space for its packages.
+- An **NVIDIA graphics card**. Without one Kōbō draws on the processor, which is very slow.
 - **One drawing model**. Kōbō doesn't come with any.
 - **LoRAs** if you want to compare them (optional).
 
+Kōbō is made for Windows, but this version has only been tried on Linux so far, without a graphics card.
+
 ## 2. Install Kōbō
 
-1. Go to ComfyUI's `custom_nodes` folder.
-2. Put this repo there as its own folder: `git clone <this repo's URL> lora-lab`, or **Code → Download ZIP** and unzip
-   it there. The files (`__init__.py`, `web/`, …) must sit directly in that folder, not one folder deeper.
-3. Restart ComfyUI. The console shows Kōbō loading with the rest of the custom nodes.
+Download this repo (**Code → Download ZIP**, then unzip it, or `git clone`) and follow the four steps under
+[Install](README.md#install) in the README. The last one, `kobo-env\Scripts\python kobo_app.py`, is how you start Kōbō
+from then on.
 
 ## 3. Add a model and some LoRAs
 
-The easiest start is one **SDXL checkpoint** (Illustrious, Pony, NoobAI or a photo-real SDXL model). It is a single
-`.safetensors` file:
+The first start makes a `Kobo` folder in your home folder. The easiest model to begin with is one **SDXL checkpoint**
+(Illustrious, Pony, NoobAI or a photo-real SDXL model), a single `.safetensors` file:
 
-| What | Folder in ComfyUI |
+| What | Folder |
 |---|---|
-| SDXL and SD 1.5 checkpoints | `models/checkpoints` |
-| LoRAs | `models/loras` |
-| Anima, FLUX.2 Klein, Z-Image | split models: follow the ComfyUI instructions on the model's page (diffusion model, text encoder and VAE each go in their own folder) |
+| SDXL and SD 1.5 checkpoints | `Kobo/models/checkpoints` |
+| LoRAs | `Kobo/models/loras` |
 
 Kōbō sorts models by type on its own: it reads each file to tell SDXL from SD 1.5, and detects Pony checkpoints.
-Check each model's license before you sell pictures made with it.
+Check each model's license before you sell pictures made with it. Anima, Klein and Z-Image don't work yet.
 
 ## 4. Open Kōbō
 
-Open **http://127.0.0.1:8188/kobo** in your browser. Use your own ComfyUI port if it isn't 8188 (Comfy Desktop often
-uses 8000). The dot at the top left turns **green** when Kōbō is connected to ComfyUI.
+The page opens by itself; the address is **http://127.0.0.1:8188/kobo**. The dot at the top left turns **green** when
+it's connected.
 
 ## 5. Your first picture
 
@@ -61,14 +57,14 @@ plus a style LoRA.
 
 Install [Ollama](https://ollama.com) to use **Write with AI** (prompts from an idea), Stories, Novel, Game Story and
 Chat. Then open **Models** at the bottom left: it downloads the writer and the helper models (upscaler,
-background remover, pose sketch, face reference, tagger, Image to 3D). Each one shows its size, the graphics memory
+tagger, character likeness). Each one shows its size, the graphics memory
 it needs and its license. Downloads run in the background, one at a time.
 
 ## 8. Good to know
 
 - **Workspaces:** **General**, **Adult 18+** and **Story** keep separate settings, characters and pictures. General
   never lists or runs LoRAs marked adult.
-- **Your pictures** are saved in ComfyUI's `output/LoRA-Lab` folder and listed in the **Images** tab (⭐ favourites,
+- **Your pictures** are saved in `Kobo/output/LoRA-Lab` and listed in the **Images** tab (⭐ favourites,
   folders per character and story).
 - **History** (top of Image Generation) lists every picture you've made, with its prompt, model and LoRAs.
 - **Settings** in the right panel has the size, the number of pictures per LoRA, the seed, steps, CFG, sampler and
@@ -78,9 +74,9 @@ it needs and its license. Downloads run in the background, one at a time.
 
 | Problem | Fix |
 |---|---|
-| `/kobo` gives a 404 | Kōbō didn't load. Check that `__init__.py` sits directly in `custom_nodes/<folder>`, then look for an error about it in the ComfyUI console. |
-| The dot stays red | ComfyUI isn't running, or you opened a different port than ComfyUI's. |
-| *"No … model found"* | That model type has no files in ComfyUI's model folders yet (section 3). Restart ComfyUI after adding models. |
+| Kōbō doesn't start | The window you started it in says what's missing, usually a package from step 3 of the install. |
+| The dot stays red | Kōbō isn't running, or you opened another port than the one it shows when it starts. |
+| *"No … model found"* | That model type has no files in Kōbō's `models` folder yet (section 3). Press **↻** after adding models. |
 | A LoRA doesn't show up | It's for another model type (an SD 1.5 LoRA isn't listed under SDXL), or it's marked adult and you're in General. |
 | A tab says it needs Ollama or a model | Install Ollama, or download that helper in **Models**. |
 | Out of graphics memory | Use a smaller size or fewer pictures per LoRA, and close other GPU programs. |

@@ -116,10 +116,10 @@ class Checkpoint:
         elif any(k.startswith("cond_stage_model.transformer.") for k in weights):
             self.family = "sd15"
         else:
-            raise ValueError(f"{self.name} isn't an SD 1.5 or SDXL checkpoint, the only kinds Kōbō's own engine can load so far.")
+            raise ValueError(f"{self.name} isn't an SD 1.5 or SDXL checkpoint, the only kinds Kōbō can load so far.")
         first = weights.get("model.diffusion_model.input_blocks.0.0.weight")
         if first is None or first.shape[1] != 4:
-            raise ValueError(f"{self.name} is an inpainting or other special checkpoint, which Kōbō's own engine can't use yet.")
+            raise ValueError(f"{self.name} is an inpainting or other special checkpoint, which Kōbō can't use yet.")
         self.noise = sampling.Noise(v_prediction="v_pred" in weights, zero_snr="ztsnr" in weights)
         config = os.path.join(CONFIGS, self.family)
         self.unet = UNet2DConditionModel.from_single_file(weights, config=config, subfolder="unet", torch_dtype=engine.dtype, local_files_only=True)
@@ -240,7 +240,7 @@ class Checkpoint:
         both = self._place(h * w)
         self.use_loras(loras)
         dev, dtype = self.engine.device, self.engine.dtype
-        # Same first noise as ComfyUI: made on the CPU, so a seed means the same on every card.
+        # The first noise is made on the CPU, so a seed means the same on every card.
         noise = torch.randn(start.shape, generator=torch.Generator().manual_seed(seed)) if add_noise else torch.zeros_like(start)
         start, noise = start.to(dev), noise.to(dev)
         mask = latent.get("mask")

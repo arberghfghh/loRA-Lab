@@ -3,9 +3,9 @@ import json
 import os
 import threading
 
-import folder_paths
+from kobo_engine import paths as folders
 
-PATH = os.path.join(folder_paths.get_user_directory(), "default", "lora-lab-lora-flags.json")
+PATH = os.path.join(folders.get_user_directory(), "default", "lora-lab-lora-flags.json")
 FLAGS = {"adult", "general"}
 _lock = threading.Lock()
 

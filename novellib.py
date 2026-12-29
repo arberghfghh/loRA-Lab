@@ -1,5 +1,5 @@
 # Novels: an outline (premise, characters, chapter plan) and then the chapters as prose, written one at a time by the
-# prompt writer. Text only. One JSON file per novel in ComfyUI's user folder, shared by every Kōbō window and device.
+# prompt writer. Text only. One JSON file per novel in Kōbō's user folder, shared by every Kōbō window and device.
 import json
 import os
 import re
@@ -7,11 +7,11 @@ import threading
 import time
 import uuid
 
-import folder_paths
+from kobo_engine import paths as folders
 
 from .llm import NOVEL_LENGTHS
 
-DIR = os.path.join(folder_paths.get_user_directory(), "default", "lora-lab-novels")
+DIR = os.path.join(folders.get_user_directory(), "default", "lora-lab-novels")
 
 _lock = threading.Lock()
 

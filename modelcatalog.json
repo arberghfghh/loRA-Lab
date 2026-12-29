@@ -1,5 +1,5 @@
 {
-  "_about": "Models the 📦 Models window can download. folder = a ComfyUI model folder (first path wins), or @models/<sub> for a folder under ComfyUI/models. ollama = a model pulled into Ollama; ollama_gguf = a GGUF downloaded, then registered in Ollama under that name.",
+  "_about": "Models the 📦 Models window can download. folder = a model folder (first path wins), or @models/<sub> for a folder under Kobo/models. ollama = a model pulled into Ollama; ollama_gguf = a GGUF downloaded, then registered in Ollama under that name.",
   "groups": [
     {
       "id": "writer",

@@ -148,8 +148,7 @@ def cmd_status(k, _args):
     s = k.get("/system_stats")
     q = k.get("/queue")
     dev = (s.get("devices") or [{}])[0]
-    kobo = s["system"].get("kobo_version")
-    print(f"{f'Kōbō {kobo}' if kobo else 'ComfyUI ' + str(s['system'].get('comfyui_version'))} at {k.url}")
+    print(f"Kōbō {s['system'].get('kobo_version')} at {k.url}")
     if dev:
         print(f"GPU {dev.get('name', '?')}: {dev.get('vram_free', 0) / 2**30:.1f} of {dev.get('vram_total', 0) / 2**30:.1f} GB free")
     print(f"queue: {len(q['queue_running'])} running, {len(q['queue_pending'])} waiting")
@@ -236,7 +235,7 @@ def main(argv=None):
     k = Kobo(args.url)
     try:
         {"status": cmd_status, "tags": cmd_tags, "run": cmd_run}[args.cmd](k, args)
-    except urllib.error.HTTPError as e:   # ComfyUI answered but refused (e.g. a missing model): show why
+    except urllib.error.HTTPError as e:   # Kōbō answered but refused (e.g. a missing model): show why
         sys.exit(f"Kōbō said {e.code}: {e.read().decode(errors='replace')[:500]}")
     except OSError as e:
         sys.exit(f"Can't reach Kōbō at {k.url}: {e}")

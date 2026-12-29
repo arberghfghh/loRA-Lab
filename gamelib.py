@@ -1,5 +1,5 @@
 # Game stories: the script of a game (overview, world, characters, main story, quests, dialogue), written part by part
-# by the prompt writer. Text only. One JSON file per game in ComfyUI's user folder, shared by every Kōbō window and device.
+# by the prompt writer. Text only. One JSON file per game in Kōbō's user folder, shared by every Kōbō window and device.
 import json
 import os
 import re
@@ -7,12 +7,12 @@ import threading
 import time
 import uuid
 
-import folder_paths
+from kobo_engine import paths as folders
 
 from .gameparse import ART_KINDS, art_items
 from .llm import GAME_PARTS, GAME_SIZES
 
-DIR = os.path.join(folder_paths.get_user_directory(), "default", "lora-lab-games")
+DIR = os.path.join(folders.get_user_directory(), "default", "lora-lab-games")
 
 _lock = threading.Lock()
 

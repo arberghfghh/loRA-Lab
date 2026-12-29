@@ -1,5 +1,5 @@
 """Prompts for CLIP: (emphasis:1.2), prompts longer than CLIP's 77 words, clip skip. Weights and long prompts work the way
-they do in ComfyUI, so a prompt means the same here. The word list is OpenAI CLIP's (MIT licence, in configs)."""
+they do in most drawing programs. The word list is OpenAI CLIP's (MIT licence, in configs)."""
 import functools
 import gzip
 import os
@@ -60,7 +60,7 @@ def chunks(text, pad):
     for part, w in weighted(text):
         for word in part.replace("\n", " ").split(" "):
             if word.lower().startswith("embedding:"):
-                raise ValueError(f'Kōbō\'s own engine can\'t use textual inversions yet: remove "{word}" from the prompt.')
+                raise ValueError(f'Kōbō can\'t use textual inversions yet: remove "{word}" from the prompt.')
             ids = tokenizer()(word, add_special_tokens=False)["input_ids"] if word else []
             big = len(ids) >= 8
             while ids:

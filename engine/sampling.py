@@ -1,4 +1,4 @@
-"""Samplers and schedulers, with the names and the maths ComfyUI and k-diffusion use, so saved settings keep their meaning.
+"""Samplers and schedulers, with the names and the maths k-diffusion uses, so saved settings keep their meaning.
 A sampler gets model(x, sigma) -> the clean picture it expects, and the noise levels (sigmas) to go through."""
 import math
 

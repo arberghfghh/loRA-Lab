@@ -1,7 +1,6 @@
-# LoRA training: datasets in input/lora-training/<name> (image + same-name .txt caption, what ComfyUI's
-# "Load Image and Text Dataset from Folder" node reads) and a record of training jobs, so finished LoRAs get
-# kohya-style metadata. ComfyUI's Save LoRA node writes none, and Kōbō reads model type, trigger tags and its
-# adult/child checks from that metadata.
+# LoRA training: datasets in input/lora-training/<name> (image + same-name .txt caption) and a record of
+# training jobs, so finished LoRAs get kohya-style metadata: Kōbō reads model type, trigger tags and its adult/child checks
+# from it. The training itself isn't in engine/ yet.
 import glob
 import io
 import json
@@ -14,14 +13,14 @@ from collections import Counter
 import safetensors.torch
 from PIL import Image
 
-import folder_paths
+from kobo_engine import paths as folders
 
 from . import charlib, tagger
 from .llm import BLOCKED_TAGS
 
-ROOT = os.path.join(folder_paths.get_input_directory(), "lora-training")
-OUT_DIR = os.path.join(folder_paths.get_output_directory(), "trained-loras")
-JOBS_PATH = os.path.join(folder_paths.get_user_directory(), "default", "lora-lab-training.json")
+ROOT = os.path.join(folders.get_input_directory(), "lora-training")
+OUT_DIR = os.path.join(folders.get_output_directory(), "trained-loras")
+JOBS_PATH = os.path.join(folders.get_user_directory(), "default", "lora-lab-training.json")
 META = "lora-lab.json"
 IMAGE_EXT = (".png", ".jpg", ".jpeg", ".webp")
 NAME_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9 _-]{0,39}$")
@@ -182,7 +181,7 @@ def sync_from_gallery(name, workspace, trigger, images):
         create(name, workspace, trigger)
     elif _meta(name)["workspace"] != workspace:
         raise DatasetError(f'"{name}" belongs to the other workspace')
-    out_dir = os.path.realpath(folder_paths.get_output_directory())
+    out_dir = os.path.realpath(folders.get_output_directory())
     wanted = {}
     for im in images:
         if not isinstance(im, dict) or not im.get("filename"):
@@ -311,7 +310,7 @@ def _stamp(path, job):
 
 
 def refresh_jobs(history):
-    """Settle running jobs against ComfyUI's history (history(pid) -> entry or None) and return all jobs."""
+    """Settle running jobs against the server's history (history(pid) -> entry or None) and return all jobs."""
     with _lock:
         jobs, changed = _jobs(), False
         for job in jobs:

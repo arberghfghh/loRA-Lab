@@ -52,8 +52,8 @@ def check(graph):
     unknown = {n.get("class_type") for n in graph.values()} - NODES.keys()
     if unknown:
         what = next((text for k, text in MISSING.items() if k in unknown), None)
-        raise GraphError(f"{what} doesn't work in Kōbō's own engine yet." if what
-                         else "Kōbō's own engine can't do this yet: " + ", ".join(sorted(map(str, unknown))))
+        raise GraphError(f"{what} isn't in Kōbō yet." if what
+                         else "Kōbō can't do this yet: " + ", ".join(sorted(map(str, unknown))))
     if not any(NODES[n["class_type"]].output for n in graph.values()):
         raise GraphError("Nothing in this job saves a picture")
     errors = {}

@@ -1,5 +1,5 @@
 """The web server: runs jobs one at a time, tells the page how they're going, and serves pictures and model lists.
-The addresses and answers are the ones Kōbō's page already used with ComfyUI, so the page is the same for both."""
+The page sends each picture as a list of steps and hears about it on a WebSocket."""
 import asyncio
 import collections
 import contextlib
@@ -27,7 +27,7 @@ PICTURES = {".png", ".jpg", ".jpeg", ".webp", ".gif"}   # shown in the browser; 
 
 
 class Queue:
-    """Jobs waiting, running and done. The page's routes use the same few methods ComfyUI's queue has."""
+    """Jobs waiting, running and done. The page's routes in ../__init__.py use it too."""
     def __init__(self):
         self.lock = threading.Condition()
         self.waiting, self.running, self.history = collections.deque(), None, collections.OrderedDict()
@@ -118,11 +118,12 @@ class Job:
         self.send("executed", node=self.node, display_node=self.node, output={"images": images})
 
 
+INSTANCE = None   # the server in use, for the routes in ../__init__.py
 ABILITIES = {"engines": ["sdxl", "sd15"], "off": ["3d", "train"]}   # what the page offers: model types, and tabs it hides
 
 
 class Server:
-    """Stands in for ComfyUI's PromptServer: the package root adds its own routes to .routes and .app.middlewares."""
+    """The web server. ../__init__.py adds its own routes to .routes and .app.middlewares."""
     def __init__(self, port=8188, listen="127.0.0.1", names=()):
         self.abilities = ABILITIES
         self.port, self.listen, self.names = port, listen, {n.lower() for n in names}

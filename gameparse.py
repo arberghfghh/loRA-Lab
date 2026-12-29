@@ -1,6 +1,6 @@
 # Reads a game story (the Markdown parts written by llm.write_game_part) back into its pieces: the cast, the places,
 # the quests and the dialogue scenes. Used to plan the game's art and to build it into an RPG Maker project.
-# Pure text handling (no ComfyUI imports), so it can be tested on its own.
+# Pure text handling (no other imports), so it can be tested on its own.
 import re
 
 _MD = re.compile(r"\*\*|__|`|\\")

@@ -1,6 +1,6 @@
 # Images tab: every picture Kōbō saved under output/LoRA-Lab,
 # with favourites and the workspace each was made in.
-# Favourites, workspaces and image sets (named groups the user makes) live in one JSON file in ComfyUI's user folder;
+# Favourites, workspaces and image sets (named groups the user makes) live in one JSON file in Kōbō's user folder;
 # deleting removes the file from disk, from the sets, and from the character galleries and stories that showed it.
 import json
 import os
@@ -8,16 +8,16 @@ import re
 import threading
 import time
 
-import folder_paths
+from kobo_engine import paths as folders
 from PIL import Image
 
 from . import charlib, chatlib, imageinfo, mangalib, promptclean, storylib
 
-OUT = os.path.abspath(folder_paths.get_output_directory())
+OUT = os.path.abspath(folders.get_output_directory())
 ROOT = os.path.join(OUT, "LoRA-Lab")
 ROOTS = (ROOT,)
 EXPORT = os.path.join(OUT, "Patreon-export")   # outside LoRA-Lab, so the clean copies don't show up in the Images tab
-PATH = os.path.join(folder_paths.get_user_directory(), "default", "lora-lab-images.json")
+PATH = os.path.join(folders.get_user_directory(), "default", "lora-lab-images.json")
 EXTS = (".png", ".jpg", ".jpeg", ".webp")
 MODES = ("general", "adult", "story")
 
@@ -186,7 +186,7 @@ def delete_set(set_id):
 def export_set(set_id):
     """Clean copies of a set's pictures in output/Patreon-export/<set name>/<set name>_01.png…, to share.
     Only the pixels are kept (as RGB, so no alpha-channel tricks): no prompt, workflow, model or LoRA names, and new
-    file names, since ComfyUI's can name the LoRA. Returns {folder, count}, or None for an unknown set."""
+    file names, since the originals can name the LoRA. Returns {folder, count}, or None for an unknown set."""
     ex = _export_target(set_id)
     if ex is None:
         return None

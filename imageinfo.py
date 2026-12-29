@@ -154,7 +154,7 @@ def parse_a1111(text, info):
         s.setdefault(k.lower(), v[:160])
 
 
-# ---------- ComfyUI (Kōbō draws through ComfyUI too) ----------
+# ---------- ComfyUI (Kōbō's own pictures use the same format) ----------
 def _resolve_text(graph, ref, seen, depth=0):
     """A text input is either a string or a link to the node that makes it (primitive, concatenate, wildcard...)."""
     if isinstance(ref, str):
@@ -201,7 +201,7 @@ def parse_comfy_prompt(graph, info):
     info["graph"] = graph   # Fix face redraws with the picture's own model, LoRAs and prompts
     _add(info["software"], "ComfyUI")
     if any("LoRA-Lab" in str((n.get("inputs") or {}).get("filename_prefix", "")) for n in graph.values()):
-        info["software"][-1] = "Kōbō (ComfyUI)"
+        info["software"][-1] = "Kōbō"
     s, a = info["settings"], info["apply"]
     pos, neg = [], []
     for nid, node in graph.items():
@@ -451,7 +451,7 @@ def analyze(data):
             if isinstance(g, dict) and all(isinstance(n, dict) for n in g.values()):
                 parse_comfy_prompt(g, info)
                 info["raw"]["comfy_prompt"] = g
-                if meta.get("kobo"):   # drawn by Kōbō's own engine (engine/nodes.py)
+                if meta.get("kobo"):   # drawn by Kōbō itself (engine/nodes.py)
                     info["software"][-1] = "Kōbō"
                 found = True
         except ValueError:

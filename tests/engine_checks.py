@@ -324,7 +324,7 @@ class Drawing(unittest.TestCase):
 
 class Steps(unittest.TestCase):
     def test_wrong_jobs_are_refused_with_a_reason(self):
-        for change, words in (({"8": {"class_type": "TrainLoraNode", "inputs": {}}}, "Training a LoRA doesn't work"),
+        for change, words in (({"8": {"class_type": "TrainLoraNode", "inputs": {}}}, "Training a LoRA isn't in Kōbō yet"),
                               ({"10": {"class_type": "ImageInvert", "inputs": {}}}, "Nothing in this job saves"), ({"99": {"class_type": "Whatever"}}, "Whatever")):
             with self.assertRaisesRegex(graph.GraphError, words):
                 graph.check(picture("sdxl.safetensors", **change))
@@ -336,6 +336,19 @@ class Steps(unittest.TestCase):
         model_file("sdxl")
         with self.assertRaisesRegex(graph.GraphError, "circle"):
             graph.check(loop)
+
+    def test_a_face_is_cut_out_and_pasted_back(self):
+        import facefix
+        image = torch.rand(1, 90, 120, 3)
+        face, region = facefix.crop_face(image, [{"x": 5, "y": 5, "width": 4, "height": 4}, {"x": 100, "y": 40, "width": 20, "height": 16}], size=40)
+        self.assertEqual((tuple(face.shape), region), ((1, 40, 40, 3), {"x": 80, "y": 28, "side": 40}))   # the larger one, inside the picture
+        self.assertTrue(torch.allclose(facefix.paste_face(image, face, region), image, atol=1e-5))
+        white = facefix.paste_face(image, torch.ones_like(face), region)
+        self.assertGreater(float(white[0, 48, 100].min()), 0.99)
+        white[:, 28:68, 80:120] = image[:, 28:68, 80:120]
+        self.assertTrue(torch.equal(white, image))   # nothing outside the crop changed
+        with self.assertRaisesRegex(ValueError, "No face"):
+            facefix.crop_face(image, [])
 
     def test_pictures_only_go_in_the_output_folder(self):
         with self.assertRaises(ValueError):

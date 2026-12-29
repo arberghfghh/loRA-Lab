@@ -11,9 +11,9 @@ import os
 import re
 import shutil
 
-import folder_paths
+from kobo_engine import paths as folders
 
-SETTINGS = os.path.join(folder_paths.get_user_directory(), "default", "lora-lab-workflow.json")
+SETTINGS = os.path.join(folders.get_user_directory(), "default", "lora-lab-workflow.json")
 IMAGE_EXTS = (".png", ".jpg", ".jpeg", ".webp")
 APPROVED = "approved"
 MAX_IDEAS = 500
@@ -75,7 +75,7 @@ def set_name(text):
 
 
 def save_approved(folder, image, output_dir, group=""):
-    """Copy one finished picture from ComfyUI's output folder into <folder>/approved/ (or approved/<set>/)."""
+    """Copy one finished picture from the output folder into <folder>/approved/ (or approved/<set>/)."""
     if not folder:
         raise ValueError("Pick a folder first")
     out = os.path.abspath(output_dir)

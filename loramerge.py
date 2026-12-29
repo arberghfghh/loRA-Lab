@@ -8,9 +8,9 @@ import torch
 import safetensors.torch
 from safetensors import safe_open
 
-import folder_paths
+from kobo_engine import paths as folders
 
-# Down/up names ComfyUI reads; each layer keeps the naming its source file used.
+# Down/up names LoRA files use; each layer keeps the naming its source file used.
 PAIRS = ((".lora_down.weight", ".lora_up.weight"), (".lora_A.weight", ".lora_B.weight"),
          (".lora.down.weight", ".lora.up.weight"), ("_lora.down.weight", "_lora.up.weight"))
 MAX_SOURCES = 8
@@ -64,7 +64,7 @@ def _modules(sd, name):
             if k.endswith(d) and base + u in sd:
                 alpha = sd.get(base + ".alpha")
                 key = (base, d, u)
-                if base.startswith("diffusion_model."):   # ComfyUI's lora_unet_<path, dots as _> for the same layer
+                if base.startswith("diffusion_model."):   # lora_unet_<path, dots as _> for the same layer
                     key = ("lora_unet_" + base[len("diffusion_model."):].replace(".", "_"), *PAIRS[0])
                 mods[key] = (sd[k], sd[base + u], float(sd[k].shape[0]) if alpha is None else float(alpha))
                 used |= {k, base + u, base + ".alpha"}
@@ -147,19 +147,19 @@ def merge(loras, name):
     stem = re.sub(r"[^\w\- ]", "_", str(name or "")).strip()[:80]
     if not stem:
         raise ValueError("Give the merged LoRA a name.")
-    known = set(folder_paths.get_filename_list("loras"))
+    known = set(folders.get_filename_list("loras"))
     out_name = stem + ".safetensors"
-    out_path = os.path.join(folder_paths.get_folder_paths("loras")[0], out_name)
+    out_path = os.path.join(folders.get_folder_paths("loras")[0], out_name)
     if out_name in known or os.path.exists(out_path):
         raise ValueError(f"A LoRA called {out_name} already exists; pick another name.")
     sources, metas = [], []
     for item in loras:
         n = str((item or {}).get("name") or "") if isinstance(item, dict) else ""
-        if n not in known:   # only files ComfyUI lists, so no paths outside models/loras
+        if n not in known:   # only listed files, so no paths outside models/loras
             raise ValueError(f"LoRA not found: {n}")
         if not n.lower().endswith(".safetensors"):
             raise ValueError(f"{n} isn't a .safetensors file.")
-        path = folder_paths.get_full_path("loras", n)
+        path = folders.get_full_path("loras", n)
         with safe_open(path, "pt") as f:
             meta = f.metadata() or {}
         if is_blocked(n, meta):
