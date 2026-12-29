@@ -17,7 +17,7 @@ Everything runs on your own computer. Nothing is uploaded anywhere.
   come with Kōbō: put your own in `Kobo/models/checkpoints`. The `Kobo` folder is in your home folder.
 - **LoRAs** (optional) in `Kobo/models/loras`.
 
-**Not in Kōbō yet:** Anima, Klein and Z-Image, `.gguf` models, DoRA / LoHa / LoKr LoRAs, textual inversions, the pose
+**Not in Kōbō yet:** Klein and Z-Image, Anima on NVIDIA cards and Macs, DoRA / LoHa / LoKr LoRAs, textual inversions, the pose
 sketch, Image 2 and 3, two-people prompts, Extra detail, LoRA training, Image to 3D, Fix face, Upscale + redraw and
 Remove background. The app greys these out or hides them; this guide marks them *Not in Kōbō yet*.
 
@@ -109,7 +109,7 @@ Pick the model type first; Kōbō sets good defaults for each.
 |---|---|---|---|
 | **Illustrious / Pony** (any SDXL checkpoint) | Anime and illustration; realistic photos with a photo-real SDXL checkpoint | Tags: `1girl, long hair, red dress` | ~20–60 s |
 | **SD 1.5** (any Stable Diffusion 1.5 checkpoint, e.g. NovelAI Anime V2) | Older anime and illustration models, SD1.5 LoRAs | Tags | ~15–40 s |
-| **Anima** (not yet) | Anime | Tags | ~40–60 s |
+| **Anima** (AMD and Intel cards only, so far) | Anime | Tags, sentences, or both | ~40–60 s |
 | **Klein** (FLUX.2 Klein 4B / 9B; not yet) | Photoreal images, editing photos, combining 2–3 reference images | Sentences: "A woman in a red dress on a balcony at night…" | ~60–120 s |
 | **Z-Image** (Z-Image Turbo; not yet) | Photoreal ads and posters, readable text in images | Sentences; put text to render in "quotes" | ~60–90 s |
 
@@ -117,6 +117,9 @@ Pick the model type first; Kōbō sets good defaults for each.
 - **SD 1.5 vs SDXL** checkpoints are told apart automatically (from the file itself), so each only shows up under its own model type. This needs `.safetensors` files.
 - **SD 1.5 sizes:** most SD1.5 models want **512 × 768** (or 768 × 512 / 512 × 512, at the bottom of the Size list). NovelAI Anime V2 is the exception and handles up to ~1 MP (832 × 1216 is fine).
 - Each model type has its own LoRAs. Kōbō reads each LoRA's built-in info and only lists the ones that fit.
+- **Anima** needs three files: the model in `diffusion_models`, its text encoder in `text_encoders` and its VAE in `vae`. The README has
+  the links. **Turbo** versions get 10 steps at CFG 1 by themselves, where the negative prompt does nothing; Base and Aesthetic get
+  30 steps at CFG 4. Weights have to be stronger than on SDXL, like `(chibi:2)`.
 - If a model type says *"No … model found"*, its files aren't in Kōbō's `models` folder yet.
 
 ### Settings per model
@@ -457,7 +460,7 @@ what to use:
   - **Illustrious / Pony** — through IP-Adapter (needs the IP-Adapter node pack with `ip-adapter-plus-face_sdxl_vit-h`
     and a ViT-H CLIP vision model). **Face strength** 0.5 is a good start; higher copies more closely but can wash out colours.
   - **Klein** — reads the reference image directly.
-  - **Anima** — draws the character beside the reference image and keeps only the new picture, so each image takes about
+  - **Anima** — *Not in Kōbō yet.* Draws the character beside the reference image and keeps only the new picture, so each image takes about
     twice as long. Paused while a Reference image or pose sketch is in use.
   - **SD 1.5 and Z-Image** can't copy a face; only the character's tags are used.
 
@@ -915,10 +918,10 @@ In the right panel's **Settings** tab:
 - **Seed** — the same seed with the same settings gives the same image. **🎲** picks a new one;
   **New random seed every time** does that automatically.
 - **Sampling** (always shown, with a slider and a number box each):
-  - **Sampling steps** — more steps can add detail but take longer. Defaults: SDXL 28, SD 1.5 28, Anima 30, Klein 4, Z-Image 10.
+  - **Sampling steps** — more steps can add detail but take longer. Defaults: SDXL 28, SD 1.5 28, Anima 30 (Turbo 10), Klein 4, Z-Image 10.
     Many models have their own recommended steps, CFG, sampler and scheduler (see *Recommended settings per model*);
     what you change here is kept for the selected model only.
-  - **CFG Scale** — how strictly the prompt is followed. Defaults: SDXL 6, SD 1.5 7, Anima 4, Klein 1.5, Z-Image 1.5.
+  - **CFG Scale** — how strictly the prompt is followed. Defaults: SDXL 6, SD 1.5 7, Anima 4 (Turbo 1), Klein 1.5, Z-Image 1.5.
   - **Sampler / Scheduler**.
 - **Show model files** — reveals the VAE, text encoder and clip skip (SDXL) in the Model tab.
 
@@ -971,7 +974,7 @@ another device on the **same network** can open
 
 ## 17. Good to know
 
-- **Who owns the images?** Check each model's license — some forbid commercial use (for example Klein 9B, Anima and NovelAI Anime V2).
+- **Who owns the images?** Check each model's license — some forbid commercial use (for example Klein 9B and NovelAI Anime V2). Anima's lets you sell pictures, but not use the model in a paid product or service.
   In many countries, images made entirely by AI may not be protected by copyright.
 - **Your data** stays on your computer: tag library, characters and LoRA settings in `Kobo/user/default/`, images in
   `Kobo/output/LoRA-Lab/`.

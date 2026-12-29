@@ -159,6 +159,18 @@ class Server(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(await (await self.client.get("/view_metadata/loras?filename=sub%5Cx.safetensors")).json(), {"ss_base_model_version": "sdxl"})
         self.assertEqual(await (await self.client.get("/object_info/UNETLoader")).json(), {})
 
+    async def test_what_a_lora_is_for(self):
+        for i, (layer, shape, want) in enumerate((
+                ("lora_unet_blocks_0_cross_attn_q_proj.lora_down.weight", [4, 2048], "anima"), ("diffusion_model.blocks.3.self_attn.output_proj.lora_A.weight", [4, 2048], "anima"),
+                ("lora_unet_down_blocks_1_attentions_0_transformer_blocks_0_attn2_to_k.lora_down.weight", [4, 768], "sd15"), ("unet.up_blocks.0.attentions.0.transformer_blocks.0.attn2.to_k.lora_A.weight", [4, 2048], "sdxl"),
+                ("diffusion_model.blocks.0.cross_attn.q.lora_A.weight", [4, 5120], None), ("lora_unet_mid_block_attn2_to_k.lora_down.weight", [], None))):   # another model's; a broken file
+            head = json.dumps({layer: {"dtype": "F16", "shape": shape, "data_offsets": [0, 0]}}).encode()
+            with open(os.path.join(paths.get_folder_paths("loras")[0], f"kind{i}.safetensors"), "wb") as f:
+                f.write(len(head).to_bytes(8, "little") + head)
+            r = await self.client.get(f"/view_metadata/loras?filename=kind{i}.safetensors")
+            with self.subTest(layer):
+                self.assertEqual((await r.json())["kobo_family"] if r.status == 200 else None, want)
+
 
 if __name__ == "__main__":
     unittest.main()

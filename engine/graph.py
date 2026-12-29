@@ -24,17 +24,22 @@ class GraphError(Exception):
 
 
 class Node:
-    def __init__(self, fn, output, choices, stamp):
-        self.fn, self.output, self.choices, self.stamp = fn, output, choices, stamp
+    def __init__(self, fn, output, choices, stamp, ready):
+        self.fn, self.output, self.choices, self.stamp, self.ready = fn, output, choices, stamp, ready
 
 
-def node(name, output=False, choices=None, stamp=None):
+def node(name, output=False, choices=None, stamp=None, ready=lambda: True):
     """Registers fn(job, **inputs) -> tuple of outputs. output: a step that saves something. choices: {input: () -> list}.
-    stamp: inputs -> something that changes when a file the step reads has changed."""
+    stamp: inputs -> something that changes when a file the step reads has changed. ready: whether the engine in use can do it."""
     def add(fn):
-        NODES[name] = Node(fn, output, choices or {}, stamp)
+        NODES[name] = Node(fn, output, choices or {}, stamp, ready)
         return fn
     return add
+
+
+def find(name):
+    n = NODES.get(name)
+    return n if n and n.ready() else None
 
 
 def is_link(v):
@@ -49,7 +54,7 @@ def check(graph):
     """Raises GraphError when a step is unknown, isn't connected, or names a file or option that isn't there."""
     if not isinstance(graph, dict) or not graph or not all(isinstance(n, dict) and isinstance(n.get("inputs", {}), dict) for n in graph.values()):
         raise GraphError("No steps to run")
-    unknown = {n.get("class_type") for n in graph.values()} - NODES.keys()
+    unknown = {n.get("class_type") for n in graph.values() if not find(n.get("class_type"))}
     if unknown:
         what = next((text for k, text in MISSING.items() if k in unknown), None)
         raise GraphError(f"{what} isn't in Kōbō yet." if what

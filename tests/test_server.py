@@ -36,6 +36,13 @@ class Start(Server):
         self.assertEqual((await r.json())["engines"], ["sdxl", "sd15"])
 
 
+    async def test_what_the_models_window_offers(self):
+        st = await (await self.client.get("/lora-lab/models")).json()
+        groups = {g["id"] for g in st["groups"]}
+        self.assertEqual([i["id"] for i in st["items"] if i["group"] not in groups], [])
+        self.assertEqual({i["id"]: i["engine"] for i in st["items"] if "engine" in i}, {"anima": "anima"})   # the page leaves it out where it can't draw
+
+
 class OnlyOnThisPc(Server):
     """Whoever picks "the RPG Maker program" runs it with the next click, so only a page on the PC that runs Kōbō may."""
     async def test_other_devices_and_tunnels_are_refused(self):

@@ -122,6 +122,16 @@ INSTANCE = None   # the server in use, for the routes in ../__init__.py
 ABILITIES = {"engines": ["sdxl", "sd15"], "off": ["3d", "train"]}   # what the page offers: model types, and tabs it hides
 
 
+def lora_family(layers):
+    """The model type a LoRA fits, from its layers: {name: {"shape": ...}}."""
+    for name, about in layers.items():
+        if re.search(r"(?:^|[._])blocks[._]\d+[._](?:cross|self)_attn[._](?:[qkv]|output)_proj\.", name):
+            return "anima"
+        if re.search(r"(?:down|up|input|output|mid|middle)_blocks?[._].*attn2[._]to_k\.lora_(?:down|A)\.", name):   # as wide as the model's text encoders
+            return {768: "sd15", 2048: "sdxl"}.get(about["shape"][-1])
+    return None
+
+
 class Server:
     """The web server. ../__init__.py adds its own routes to .routes and .app.middlewares."""
     def __init__(self, port=8188, listen="127.0.0.1", names=()):
@@ -362,13 +372,14 @@ class Server:
     def add_object_info(self, r):
         @r.get("/object_info/{name}")
         async def info(request):
-            spec = graph.NODES.get(request.match_info["name"])
+            spec = graph.find(request.match_info["name"])
             if not spec:
                 return web.json_response({})   # the page hides what isn't there
             need = {k: [list(get())] for k, get in spec.choices.items()}
             return web.json_response({request.match_info["name"]: {"input": {"required": need}, "output_node": spec.output}})
 
     def add_metadata(self, r):
+        """The training notes in a LoRA, with "kobo_family" when its layers tell which model type it's for: not every trainer notes that."""
         @r.get("/view_metadata/{kind}")
         async def metadata(request):
             path = paths.get_full_path(request.match_info["kind"], request.query.get("filename", ""))
@@ -378,10 +389,12 @@ class Server:
             def read():
                 with open(path, "rb") as f:
                     size = struct.unpack("<Q", f.read(8))[0]
-                    return json.loads(f.read(size)).get("__metadata__") if size < 100_000_000 else None
+                    head = json.loads(f.read(size)) if size < 100_000_000 else {}
+                meta, family = head.pop("__metadata__", None) or {}, lora_family(head)
+                return meta | {"kobo_family": family} if family else meta
             try:
                 meta = await asyncio.get_running_loop().run_in_executor(None, read)
-            except (OSError, ValueError, struct.error):
+            except (OSError, ValueError, struct.error, TypeError, AttributeError, LookupError):   # not a whole file
                 meta = None
             return web.json_response(meta) if meta else web.Response(status=404)
 

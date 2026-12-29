@@ -22,11 +22,13 @@ def js_string(name):
 
 class Lists(unittest.TestCase):
     def test_guards_are_filled(self):
-        for name in ("NEG_GUARD", "KLEIN_POS_GUARD", "KLEIN_NEG_GUARD"):
+        for name in ("NEG_GUARD", "CFG1_POS_GUARD", "KLEIN_POS_GUARD", "KLEIN_NEG_GUARD"):
             self.assertTrue(js_string(name).strip(), name)
         self.assertIn("child", js_string("NEG_GUARD"))
         self.assertIn("child", js_string("KLEIN_NEG_GUARD"))
         self.assertIn("adult", js_string("KLEIN_POS_GUARD"))
+        self.assertIn("adult", js_string("CFG1_POS_GUARD"))
+        self.assertIn("Number(e.cfg) <= 1 ? CFG1_POS_GUARD", JS)   # a model doesn't see the negative prompt at CFG 1
 
     def test_lora_check_is_the_same_on_page_and_server(self):
         page = json.loads(re.search(r"^const CHILD_TRAIN_TAGS = new Set\((\[.*\])\);$", JS, re.M).group(1))

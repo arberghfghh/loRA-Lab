@@ -42,6 +42,22 @@ class Noise:
         return x / (s * s + 1) - out * s / math.sqrt(s * s + 1) if self.v else x - out * s
 
 
+class Flow:
+    """How a flow model's (Anima's) steps map to noise levels: a level is the share of noise in the picture, from 1 to 0.
+    shift: how much longer it stays at the high ones, where the picture's layout is decided."""
+    def __init__(self, shift=3.0):
+        self.shift = shift
+        self.sigmas = torch.tensor([self.sigma(t) for t in range(1, 1001)])
+        self.min, self.max = float(self.sigmas[0]), float(self.sigmas[-1])
+
+    def step(self, sigma):
+        return float(sigma) * 1000
+
+    def sigma(self, step):
+        t = float(step) / 1000
+        return self.shift * t / (1 + (self.shift - 1) * t)
+
+
 # ---------- schedulers: which noise levels to go through ----------
 def _normal(n, steps, sgm=False):
     top, low = n.step(n.max), n.step(n.min)

@@ -17,7 +17,8 @@ stable-diffusion.cpp (AMD and Intel cards):
 
 | Works | Not yet |
 |---|---|
-| SDXL (Illustrious, Pony, NoobAI…) and SD 1.5 checkpoints | Anima, Klein, Z-Image, `.gguf` models |
+| SDXL (Illustrious, Pony, NoobAI…) and SD 1.5 checkpoints | Klein, Z-Image |
+| Anima on AMD and Intel cards, also as `.gguf` | Anima on NVIDIA cards and Macs |
 | LoRA and LoCon files, several at once, with strengths | DoRA, LoHa and LoKr files, textual inversions |
 | Starting from a reference picture, 4× upscale | Pose and sketch, face and style reference, two-people prompts |
 | Workflow, chat, stories, manga, games, novels, image info, tagging | Training a LoRA, image to 3D, fix face, background removal, upscale + redraw |
@@ -60,7 +61,7 @@ on them through Vulkan instead, with a small program you download once:
 
 What to expect with 4 GB, such as an RX 580:
 
-- **SD 1.5 checkpoints are the ones to use.** They fit: 512×768 needs about 2 GB.
+- **SD 1.5 checkpoints and [Anima](#anima) are the ones to use.** They fit: SD 1.5 needs about 2 GB for 512×768.
 - **SDXL** doesn't fit, so it's drawn in parts, which is slow. With less than 12 GB of memory in the PC, Kōbō also
   compresses it to 8 bits (6.5 GB becomes 3.9 GB), which changes pictures slightly.
 - If the card's memory runs out, Kōbō tries again in smaller parts. If the window shows the wrong size for your card, start
@@ -68,10 +69,35 @@ What to expect with 4 GB, such as an RX 580:
 - The samplers `dpmpp_sde`, `dpmpp_2m_sde` and `dpmpp_3m_sde` aren't available, and weighted words like `(red:1.3)` come
   out a little differently than on NVIDIA cards.
 
+#### Anima
+
+Anima is a newer anime model that understands sentences as well as tags. Kōbō draws with it on AMD and Intel cards. Tick
+**Anima Turbo** in the **Models** window, or download these files yourself from
+[its page](https://huggingface.co/circlestone-labs/Anima/tree/main/split_files), 5.6 GB together:
+
+| File | Goes in |
+|---|---|
+| `diffusion_models/anima-turbo-v1.2.safetensors` | `Kobo/models/diffusion_models` |
+| `text_encoders/qwen_3_06b_base.safetensors` | `Kobo/models/text_encoders` |
+| `vae/qwen_image_vae.safetensors` | `Kobo/models/vae` |
+
+Reload the page and pick **Anima**.
+
+- **Start with Turbo.** It needs about 10 steps, and Kōbō sets those by itself. The Base and Aesthetic files need 30 steps
+  that each take twice as long, so about six times the time per picture. Its makers recommend training LoRAs on Base.
+- With less than about 7 GB on the card or 12 GB in the PC, Kōbō compresses the model to 8 bits for every picture, which takes
+  some seconds: 5.6 GB becomes about 3 GB, of which a bit over 2 GB is on the card while it draws. There's nothing to convert
+  yourself. `.gguf` files, which are compressed already, are used as they are.
+- LoRAs have to be made for Anima. Those for SDXL and SD 1.5 don't fit.
+- Turbo runs at CFG 1, so it ignores the negative prompt.
+- Anima's licence lets you sell the pictures, but not use the model in a paid product or service.
+- Not yet: keeping a character's face, copying a pose or style, and Anima's speed-up add-ons.
+
 ### Tested on
 
 Linux without a graphics card, and for AMD and Intel cards with a Vulkan driver that runs on the processor. Windows, macOS
-and real graphics cards should work but haven't been tried yet.
+and real graphics cards should work but haven't been tried yet. A real Anima model hasn't either: it was checked with small
+random ones, whose pictures match those from Hugging Face's own Anima code.
 
 ## Tests
 

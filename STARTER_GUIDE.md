@@ -30,7 +30,8 @@ The first start makes a `Kobo` folder in your home folder. The easiest model to 
 | LoRAs | `Kobo/models/loras` |
 
 Kōbō sorts models by type on its own: it reads each file to tell SDXL from SD 1.5, and detects Pony checkpoints.
-Check each model's license before you sell pictures made with it. Anima, Klein and Z-Image don't work yet.
+Check each model's license before you sell pictures made with it. On AMD and Intel cards
+[Anima](README.md#anima) works too. Klein and Z-Image don't work yet.
 
 ## 4. Open Kōbō
 

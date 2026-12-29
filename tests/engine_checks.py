@@ -4,6 +4,7 @@ import json
 import math
 import os
 import re
+import struct
 import sys
 import tempfile
 import types
@@ -111,6 +112,15 @@ class Samplers(unittest.TestCase):
                     self.assertEqual(s[-1], 0)
                     self.assertTrue(all(map(math.isfinite, s)))
                     self.assertEqual(len(sampling.schedule(n, name, steps, 0.5)), steps + 1)
+
+    def test_animas_noise_levels(self):
+        n = sampling.Flow()
+        for name in sampling.SCHEDULERS:
+            s = sampling.schedule(n, name, 10).tolist()
+            self.assertEqual((sorted(s, reverse=True), s[-1]), (s, 0), name)
+            self.assertLessEqual(s[0], 1, name)
+        torch.testing.assert_close(sampling.schedule(n, "simple", 4), torch.tensor([1, 0.9, 0.75, 0.5, 0]))
+        torch.testing.assert_close(sampling.schedule(n, "simple", 2, 0.5), torch.tensor([0.75, 0.5, 0]))
 
     def test_v_prediction_is_the_same_picture_told_another_way(self):
         eps, v = sampling.Noise(), sampling.Noise(v_prediction=True)
@@ -378,6 +388,33 @@ class OtherCards(unittest.TestCase):
         tiny.lora(os.path.join(loras, "v-other.safetensors"), cls.weights["sdxl"])
         cls.program = program
 
+        folder = lambda kind, name: (os.makedirs(os.path.join(paths.models_dir, kind), exist_ok=True), os.path.join(paths.models_dir, kind, name))[1]
+        layers = ("llm_adapter.blocks.0.cross_attn.q_proj", "blocks.0.cross_attn.q_proj", "blocks.0.self_attn.output_proj", "blocks.0.adaln_modulation_mlp.1")
+        for kind, name, shapes in (("diffusion_models", "anima.safetensors", {f"net.{k}.weight": (2, 2) for k in layers}), ("diffusion_models", "klein.safetensors", {"img_in.weight": (2, 2)}),
+                                   ("text_encoders", "qwen.safetensors", {"model.embed_tokens.weight": (3, 1024)}), ("text_encoders", "big.safetensors", {"model.embed_tokens.weight": (3, 2560)}),
+                                   ("vae", "qwen.safetensors", {"decoder.conv1.weight": (2, 2)}), ("vae", "sd.safetensors", {"decoder.conv_in.weight": (2, 2)}),
+                                   ("loras", "dots.safetensors", {f"diffusion_model.{layers[1]}.lora_A.weight": (1, 2), f"diffusion_model.{layers[1]}.lora_B.weight": (2, 1)}),
+                                   ("loras", "gr\u00f6\u00dfe.safetensors", {"lora_unet_" + k.replace(".", "_") + end: (1, 2) for k in layers for end in (".lora_down.weight", ".lora_up.weight", ".alpha")}
+                                    | {"lora_te_layers_0_mlp_up_proj.lora_down.weight": (1, 2)})):
+            tiny.save_file({k: torch.zeros(s) for k, s in shapes.items()}, folder(kind, name))
+        text_ = lambda t: struct.pack("<Q", len(t)) + t.encode()
+        with open(folder("diffusion_models", "anima-Q4.gguf"), "wb") as f:   # two settings, one of them a list of words, then one layer
+            f.write(b"GGUF" + struct.pack("<IQQ", 3, 1, 2) + text_("general.quantization_version") + struct.pack("<II", 4, 2) + text_("words") + struct.pack("<IIQ", 9, 8, 2)
+                    + text_("a") + text_("bc") + text_(f"net.{layers[0]}.weight") + struct.pack("<IQQIQ", 2, 1024, 512, 2, 0))
+        with open(folder("diffusion_models", "anima-half.gguf"), "wb") as f:
+            f.write(b"GGUF" + struct.pack("<IQQ", 3, 1, 2) + text_("general"))
+
+    def anima(self, model="anima.safetensors", te="qwen.safetensors", vae="qwen.safetensors", loras=(), **more):
+        """The steps the page builds for an Anima picture."""
+        g = picture("", **more)
+        g.update({"1": {"class_type": "UnetLoaderGGUF" if model.endswith("gguf") else "UNETLoader", "inputs": {"unet_name": model}},
+                  "3": {"class_type": "CLIPLoader", "inputs": {"clip_name": te, "type": "stable_diffusion", "device": "default"}}, "4": {"class_type": "VAELoader", "inputs": {"vae_name": vae}}})
+        for i, name in enumerate(loras):
+            g[str(30 + i)] = {"class_type": "LoraLoaderModelOnly", "inputs": {"model": g["8"]["inputs"]["model"], "lora_name": name, "strength_model": 0.7}}
+            g["8"]["inputs"]["model"] = [str(30 + i), 0]
+        g["9"]["inputs"]["vae"] = ["4", 0]
+        return g
+
     def setUp(self):
         self.addCleanup(setattr, nodes, "ENGINE", nodes.ENGINE)
         with unittest.mock.patch.object(vulkan, "card", lambda: ("Radeon RX 580 Series", 4 * vulkan.GB)):
@@ -449,6 +486,52 @@ class OtherCards(unittest.TestCase):
         self.assertEqual((self.value("--strength"), self.value("-W")), ("1", "128"))
         self.assertIn("--mask", self.asked()[0])
         self.assertLess(float(self.value("--sigmas").split(",")[0]), 5)   # starts from the picture, not from pure noise
+
+    def test_anima(self):
+        g = self.anima(cfg=1.0, scheduler="simple", steps=4)
+        g["7"]["inputs"].update(width=840, height=1216)
+        self.assertEqual(draw(g)[0].shape, (1, 1216, 840, 3))
+        a = self.asked()[0]
+        self.assertEqual([self.value(k) for k in ("--diffusion-model", "--llm", "--vae", "--sigmas", "-W", "-H", "--type")],
+                         ["models/diffusion_models/anima.safetensors", "models/text_encoders/qwen.safetensors", "models/vae/qwen.safetensors", "1,0.9,0.75,0.5,0", "848", "1216", "q8_0"])
+        self.assertEqual(self.value("--vae-tile-size"), "56x56")
+        for other in ("-m", "--clip-skip", "--clip_g", "--lora-apply-mode"):
+            self.assertNotIn(other, a)
+        self.assertEqual(self.engine.engines[-1], "anima")
+        with unittest.mock.patch.object(vulkan, "card", lambda: ("Radeon RX 7600", 8 * vulkan.GB)), unittest.mock.patch.object(vulkan, "memory_of_pc", lambda: 16 * vulkan.GB):
+            self.assertEqual(vulkan.Engine(self.program).diffusion(paths.get_full_path("diffusion_models", "anima.safetensors")).type, "f16")   # it fits as it is
+
+    def test_anima_compressed_by_someone_else(self):
+        draw(self.anima("anima-Q4.gguf"))
+        self.assertNotIn("--type", self.asked()[0])
+        self.assertEqual(nodes.files("diffusion_models", True)(), ["anima-half.gguf", "anima-Q4.gguf"])
+        self.assertEqual(nodes.files("diffusion_models", False)(), ["anima.safetensors", "klein.safetensors"])
+
+    def test_animas_loras_reach_every_layer(self):
+        seen = []
+
+        def look(engine, job, args, *a, run=vulkan.Engine.run):
+            folder = os.path.join(paths.base, args[args.index("--lora-model-dir") + 1])
+            seen.extend(sorted(vulkan.tensors(os.path.join(folder, name))) for name in re.findall("<lora:([^:]+):0.7000>", args[args.index("-p") + 1]))
+            return run(engine, job, args, *a)
+        with unittest.mock.patch.object(vulkan.Engine, "run", look):
+            draw(self.anima(loras=["dots.safetensors", "gr\u00f6\u00dfe.safetensors"]))
+        q = "diffusion_model.blocks.0.cross_attn.q_proj"
+        self.assertEqual(seen[0], [q + ".lora_A.weight", q + ".lora_B.weight"])
+        self.assertEqual(sorted({k.rsplit(".lora_", 1)[0] for k in seen[1] if "lora_down" in k}),   # not the one for the text encoder
+                         ["diffusion_model.blocks.0.adaln_modulation_mlp.1", q, "diffusion_model.blocks.0.self_attn.output_proj", "diffusion_model.llm_adapter.blocks.0.cross_attn.q_proj"])
+        self.assertEqual((len(seen[1]), self.value("--lora-apply-mode")), (12, "at_runtime"))
+
+    def test_the_wrong_files_for_anima(self):
+        for g, words in ((self.anima("klein.safetensors"), "isn't an Anima model"), (self.anima("anima-half.gguf"), "Download it again"), (self.anima(te="big.safetensors"), "isn't Anima's text encoder"),
+                         (self.anima(vae="sd.safetensors"), "needs qwen_image_vae"), (self.anima(loras=["v-other.safetensors"]), "no layer of the model matches"),
+                         (picture("v-sd15.safetensors", **{"4": {"class_type": "VAELoader", "inputs": {"vae_name": "qwen.safetensors"}}, "9": {"class_type": "VAEDecode", "inputs": {"samples": ["8", 0], "vae": ["4", 0]}}}), "pick another one")):
+            with self.assertRaisesRegex(ValueError, words):
+                draw(g)
+        self.assertIn("too old for this kind of model", self.engine.reason(1, "[ERROR] stable-diffusion.cpp:290  - get sd version from file failed: ''"))
+        nodes.ENGINE = sd.Engine(cpu=True)
+        with self.assertRaisesRegex(graph.GraphError, "Anima.* isn't in Kōbō yet"):
+            graph.check(self.anima())
 
     def test_stop_ends_the_program(self):
         class Stops(Job):

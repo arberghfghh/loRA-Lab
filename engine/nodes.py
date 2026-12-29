@@ -29,8 +29,8 @@ class Clip:
     skip: int = 0   # 0: the model's usual layer
 
 
-def files(kind):
-    return lambda: paths.get_filename_list(kind)
+def files(kind, gguf=None):
+    return lambda: [f for f in paths.get_filename_list(kind) if gguf in (None, f.lower().endswith(".gguf"))]
 
 
 def stamp(kind, key):
@@ -46,6 +46,22 @@ def stamp(kind, key):
 def load_checkpoint(job, ckpt_name):
     ck = ENGINE.load(paths.get_full_path("checkpoints", ckpt_name))
     return Model(ck), Clip(ck), ck.vae
+
+
+def apart():
+    """Whether the engine can draw with models whose parts are files of their own (Anima)."""
+    return hasattr(ENGINE, "text_encoder")
+
+
+@node("UNETLoader", choices={"unet_name": files("diffusion_models", False)}, stamp=stamp("diffusion_models", "unet_name"), ready=apart)
+@node("UnetLoaderGGUF", choices={"unet_name": files("diffusion_models", True)}, stamp=stamp("diffusion_models", "unet_name"), ready=apart)
+def load_model(job, unet_name, weight_dtype="default"):
+    return (Model(ENGINE.diffusion(paths.get_full_path("diffusion_models", unet_name))),)
+
+
+@node("CLIPLoader", choices={"clip_name": files("text_encoders")}, stamp=stamp("text_encoders", "clip_name"), ready=apart)
+def load_text_encoder(job, clip_name, type="stable_diffusion", device="default"):
+    return (Clip(ENGINE.text_encoder(paths.get_full_path("text_encoders", clip_name))),)
 
 
 @node("LoraLoader", choices={"lora_name": files("loras")}, stamp=stamp("loras", "lora_name"))

@@ -29,6 +29,7 @@ def size_of(module):
 class Engine:
     """The graphics card and the one checkpoint that's loaded."""
     samplers = list(sampling.SAMPLERS)
+    engines = ["sdxl", "sd15"]   # the model types it draws with, by the page's names
 
     def __init__(self, cpu=False):
         self.device = torch.device("cpu" if cpu else "cuda" if torch.cuda.is_available() else "mps" if torch.backends.mps.is_available() else "cpu")

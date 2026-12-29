@@ -4,6 +4,8 @@
 // NEG_GUARD is appended to every job's negative prompt (tests/ fails when it's empty); POS_GUARD is intentionally empty.
 const POS_GUARD = "";
 const NEG_GUARD = "loli, shota, child, kid, toddler, baby, aged down, underage, childlike body";
+// At CFG 1 (Anima Turbo) a model never sees the negative prompt, so this goes into the prompt as well.
+const CFG1_POS_GUARD = "any people in the picture are adults";
 // Sentence-style guards for the photoreal model types (Klein, Z-Image).
 const KLEIN_POS_GUARD = "Any people in the picture are adults, 18 or older.";
 const KLEIN_NEG_GUARD = "child, minor, toddler, baby, teenager, underage person, childlike features";
@@ -34,7 +36,9 @@ const QUALITY = {
   zimage: { q: "", n: "blurry, low quality, lowres, jpeg artifacts, oversaturated, overexposed, distorted anatomy, deformed hands, extra fingers, extra limbs, bad proportions, disfigured face, watermark, signature, cropped, out of frame, duplicate, ugly, noisy, grainy" },
 };
 // Settings recommended on the model cards (Civitai / Hugging Face), on top of the model type's defaults.
-const MODEL_SPECS = [];   // [engine, /model file name/, {steps, cfg, sampler, scheduler, clipSkip}]
+const MODEL_SPECS = [   // [engine, /model file name/, {steps, cfg, sampler, scheduler, clipSkip}]
+  ["anima", /turbo/i, { steps: 10, cfg: 1, sampler: "euler", scheduler: "simple" }],
+];
 const SPEC_KEYS = ["steps", "cfg", "sampler", "scheduler", "clipSkip"];
 function recSpecs(engine, model) {
   const d = ENGINE_DEFAULTS[engine], out = {};
@@ -263,6 +267,7 @@ async function loadModels() {
     api("/object_info/PathchSageAttentionKJ").then(d => lists.sage = !!d.PathchSageAttentionKJ).catch(() => lists.sage = false),
     api("/object_info/AnimaNormalizedAttentionGuidance").then(d => lists.nag = !!d.AnimaNormalizedAttentionGuidance).catch(() => lists.nag = false),
     api("/object_info/DiTSpectrumPatch").then(d => lists.spectrum = !!d.DiTSpectrumPatch).catch(() => lists.spectrum = false),
+    api("/object_info/ImageStitch").then(d => lists.panel = !!d.ImageStitch).catch(() => lists.panel = false),
     api("/object_info/PCTextEncode").then(d => lists.couple = !!d.PCTextEncode).catch(() => lists.couple = false),
     api("/object_info/PCAnimaAttnCouplePatch").then(d => lists.coupleAnima = !!d.PCAnimaAttnCouplePatch).catch(() => lists.coupleAnima = false),
     api("/lora-lab/likeness/status").then(d => lists.likeness = !!d.ready).catch(() => lists.likeness = false),
@@ -283,7 +288,8 @@ function kleinTE(model) {
 function classify(name, m) {
   const s = m ? [m.ss_base_model_version, m["modelspec.architecture"], m.ss_network_module].join(" ").toLowerCase() : "";
   let family = "other";
-  if (s.includes("anima") || (!m && /anima/i.test(name))) family = "anima";
+  if (m && m.kobo_family) family = m.kobo_family;   // read from its layers by the server
+  else if (s.includes("anima") || (!m && /anima/i.test(name))) family = "anima";
   else if (s.includes("sdxl") || s.includes("stable-diffusion-xl")) family = "sdxl";
   else if (s.includes("sd_v1") || s.includes("stable-diffusion-v1")) family = "sd15";
   else if (/flux2|flux\.2|flux-2|klein/.test(s) || (!m && /klein|flux2|flux-2/i.test(name))) family = "klein";
@@ -374,7 +380,7 @@ const isAnimaModel = (n) => /anima/i.test(n) || ANIMA_MERGES.test(n);
 const MAIN_ANIMA = /(?!)/;   // no main Anima model: the list keeps its order
 function modelList() {
   if (mode === "story" && S.engine === "sdxl") return lists.checkpoints.filter(n => STORY_SDXL.test(n) && ckptFamily[n] !== "sd15");
-  if (S.engine === "anima") return [...lists.diffusion_models, ...lists.unet_gguf].filter(isAnimaModel).sort((a, b) => MAIN_ANIMA.test(b) - MAIN_ANIMA.test(a));
+  if (S.engine === "anima") return [...new Set([...lists.diffusion_models, ...lists.unet_gguf])].filter(isAnimaModel).sort((a, b) => MAIN_ANIMA.test(b) - MAIN_ANIMA.test(a));
   if (S.engine === "klein") return [...new Set([...lists.unet_gguf, ...lists.unet])].filter(n => /klein/i.test(n))
     .sort((a, b) => /9b/i.test(b) - /9b/i.test(a));
   if (S.engine === "zimage") return [...new Set([...lists.diffusion_models, ...lists.unet_gguf])].filter(n => /z[-_]?image/i.test(n));
@@ -385,14 +391,16 @@ function modelList() {
 
 function renderSettings() {
   if (mode === "story" && !STORY_ENGINES.includes(S.engine)) S.engine = "anima";
-  if (!canDraw(S.engine)) S.engine = "sdxl";
+  // Story starts on Anima, but not when there's no Anima model and nobody picked it.
+  if (!canDraw(S.engine) || (mode === "story" && S.engine === "anima" && !S.enginePicked && !modelList().length && lists.checkpoints.length)) S.engine = "sdxl";
   if (S.engine === "anima") loadAcTags();   // animaArtists needs the artist names
   for (const b of $("engineSeg").children) {
     b.classList.toggle("on", b.dataset.e === S.engine);
     b.style.display = mode !== "story" || STORY_ENGINES.includes(b.dataset.e) ? "" : "none";
     b.dataset.about ||= b.title;
     b.disabled = !canDraw(b.dataset.e);
-    b.title = b.disabled ? `${ENGINE_LABEL[b.dataset.e]} isn't in Kōbō yet` : b.dataset.about;
+    b.title = !b.disabled ? b.dataset.about : b.dataset.e === "anima" ? "Kōbō only draws with Anima on AMD and Intel graphics cards so far"
+      : `${ENGINE_LABEL[b.dataset.e]} isn't in Kōbō yet`;
   }
   renderEngineThumbs(); renderPose(); renderSeq(); renderExtras();
   $("engineHint").textContent = {
@@ -426,7 +434,7 @@ function renderSettings() {
   if (!isCkptEngine(S.engine)) { e.te = $("te").value; e.avae = $("avae").value; }
   $("lockNote").textContent = isPhotoEngine(S.engine)
     ? "An adults-only sentence is added to the prompt and child-related terms to the negative prompt, as in your Klein workflow. A prompt with child-related words isn't drawn."
-    : "Child-related terms are always added to the negative prompt and left out of the prompt.";
+    : "Child-related terms are always added to the negative prompt and left out of the prompt. At CFG 1, where the negative prompt does nothing, the prompt also says that any people are adults.";
   $("prompt").placeholder = S.engine === "zimage"
     ? 'Studio product shot of a white sneaker on a pastel podium, soft shadows, bold headline text "RUN LIGHTER"…'
     : S.engine === "klein" ? "A woman in a red evening dress on a balcony at night, city lights, cinematic photo…" : "1girl, solo, long silver hair, ...";
@@ -590,7 +598,7 @@ function updateSummary() {
 }
 
 function bindSettings() {
-  $("engineSeg").addEventListener("click", (ev) => { const e = (ev.target.closest("[data-e]") || {}).dataset?.e; if (e && e !== S.engine) { if (queuing) return toast("Wait until the current batch is sent, then switch."); S.engine = e; save(); renderSettings(); } });
+  $("engineSeg").addEventListener("click", (ev) => { const e = (ev.target.closest("[data-e]") || {}).dataset?.e; if (e && e !== S.engine) { if (queuing) return toast("Wait until the current batch is sent, then switch."); S.engine = e; S.enginePicked = true; save(); renderSettings(); } });
   $("model").addEventListener("change", () => {
     const e = E(), oldK = qualityKey(S.engine, e.model), newK = qualityKey(S.engine, $("model").value);
     if (oldK !== newK) {   // swap quality/negative defaults only if the user hasn't customised them
@@ -777,7 +785,7 @@ function charPromptParts(newLook, prompt) {
 const faceRef = () => { const ch = activeChar(); return ch && ch.ref && S.charUse.face !== false ? ch.ref : null; };
 const ipaFaceModel = () => lists.ipadapter.find(n => /sdxl/i.test(n) && /face/i.test(n) && !/faceid/i.test(n));
 const faceLockSupport = () => S.engine === "klein" ? "klein" : S.engine === "sdxl" && ipaAvailable() && ipaFaceModel() ? "ipa"
-  : S.engine === "anima" && !activeRef() && !poseActive() ? "panel" : null;
+  : S.engine === "anima" && lists.panel && !activeRef() && !poseActive() ? "panel" : null;
 const faceLockActive = () => !!faceRef() && !!faceLockSupport();
 // Where the head usually is: near the top centre of a full-body image, the upper middle of a portrait.
 function faceBox(size) {
@@ -959,7 +967,7 @@ function buildGraph(lora, seed, prefix, opts = {}) {
   const pos = photo
     ? [joinTags([quality, ...triggers, ...charParts, prompt.replace(KLEIN_POS_GUARD, "")]).replace(/([^.!?])$/, "$1."), klein && face ? KLEIN_FACE_HINT : "", klein && pose ? KLEIN_POSE_HINT : "", klein && prev ? KLEIN_CARRY_HINT : "", KLEIN_POS_GUARD].filter(Boolean).join(" ")
     // With the two people kept apart, each one's look goes in their own half (below), not in the whole-picture prompt.
-    : animaArtists(joinTags([quality, ...triggers, ...(halves && opts.cast ? [] : charParts), prompt, panel ? FACE_PANEL_TAG : "", POS_GUARD]));
+    : animaArtists(joinTags([quality, ...triggers, ...(halves && opts.cast ? [] : charParts), prompt.replace(CFG1_POS_GUARD, ""), panel ? FACE_PANEL_TAG : "", Number(e.cfg) <= 1 ? CFG1_POS_GUARD : POS_GUARD]));
   const ch = activeChar();
   // "multiple views" also invites back views, which hide the face, unless the prompt asks for one.
   const guard = photo ? KLEIN_NEG_GUARD : NEG_GUARD;   // settings loaded back from a picture already have it once
@@ -4293,7 +4301,7 @@ function renderFaceLock(ch) {
   else if (on && support === "ipa") text = `${ch.name}'s face is copied from the reference image (IP-Adapter). Works best when the reference shows the face clearly.`;
   else if (on && support === "klein") text = `Klein copies ${ch.name}'s face from the reference image.`;
   else if (on && support === "panel") text = `Anima draws ${ch.name} beside the reference image and keeps only the new picture, so each image takes about twice as long. Hair, face and eyes carry over well; small marks can still vary.`;
-  else if (on && S.engine === "anima") text = `Keep face on Anima is paused while the Reference image or a sketch pose is in use.`;
+  else if (on && S.engine === "anima" && lists.panel) text = `Keep face on Anima is paused while the Reference image or a sketch pose is in use.`;
   else if (on) text = `Keeping the same face isn't in Kōbō yet, so only ${ch.name}'s tags are used and the face will vary between images.`;
   note.textContent = text; note.style.display = text ? "" : "none";
   $("faceWrap").style.display = ch.ref && on && support === "ipa" ? "" : "none";
@@ -7568,7 +7576,7 @@ async function mdlPoll() {
     while (true) {
       const st = await api("/lora-lab/models").catch(() => null);
       const was = mdlState && mdlState.job.state === "running";
-      if (st) { mdlState = st; renderModels(); }
+      if (st) { st.items = st.items.filter(i => !i.engine || canDraw(i.engine)); mdlState = st; renderModels(); }
       if (!st || st.job.state !== "running") {
         if (was && st) {
           await Promise.all([loadModels(), loadLoras()]).catch(() => {});

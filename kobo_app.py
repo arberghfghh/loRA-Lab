@@ -79,6 +79,7 @@ def make_app(data=None, models=None, port=8188, listen="127.0.0.1", names=(), cp
     package()
     nodes = engine_module("nodes")
     s.engine = nodes.ENGINE = drawing_engine(cpu, vram)
+    s.abilities = {**s.abilities, "engines": s.engine.engines}
     nodes.VERSION = server.VERSION
     return s.build(os.path.join(HERE, "web"), "/extensions/" + os.path.basename(HERE) + "/index.html"), s
 
