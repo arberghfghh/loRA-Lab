@@ -20,9 +20,16 @@ _job = {"state": "idle"}
 _cancel = threading.Event()
 
 
+# Helpers for steps Kōbō's own engine doesn't have yet: not offered there.
+COMFY_ONLY = {"birefnet", "pose", "lineart", "union", "ipadapter", "hunyuan3d"}
+
+
 def catalog():
     with open(CATALOG_PATH, encoding="utf-8") as f:
-        return json.load(f)
+        cat = json.load(f)
+    if os.environ.get("ASA_LAB_EDITION") == "standalone":
+        cat["items"] = [i for i in cat["items"] if i["id"] not in COMFY_ONLY]
+    return cat
 
 
 def _dir(folder):
@@ -31,7 +38,7 @@ def _dir(folder):
         return os.path.join(folder_paths.models_dir, *folder[len("@models/"):].split("/"))
     paths = folder_paths.get_folder_paths(folder)
     if not paths:
-        raise RuntimeError(f"ComfyUI has no '{folder}' model folder")
+        raise RuntimeError(f"There's no '{folder}' model folder")
     return paths[0]
 
 

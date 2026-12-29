@@ -451,6 +451,8 @@ def analyze(data):
             if isinstance(g, dict) and all(isinstance(n, dict) for n in g.values()):
                 parse_comfy_prompt(g, info)
                 info["raw"]["comfy_prompt"] = g
+                if meta.get("kobo"):   # drawn by Kōbō's own engine (engine/nodes.py)
+                    info["software"][-1] = "Kōbō"
                 found = True
         except ValueError:
             pass

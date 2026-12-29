@@ -2,6 +2,9 @@
 
 From nothing to your first LoRA comparison in about 15 minutes. The [full guide](web/USER_GUIDE.md) covers every tab.
 
+This is the way through ComfyUI, where everything works. To run Kōbō without it (SDXL and SD 1.5 only so far), see
+[Without ComfyUI](README.md#without-comfyui).
+
 ## 1. What you need
 
 - **ComfyUI**, a recent version (portable, desktop or a git install), with Python 3.10 or newer.

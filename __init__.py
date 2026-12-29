@@ -21,11 +21,16 @@ try:
     NODE_CLASS_MAPPINGS.update(_MESH_NODES)
     NODE_DISPLAY_NAME_MAPPINGS.update(_MESH_NAMES)
 except Exception as e:
-    logging.warning(f"[Kobo] 3D mesh nodes unavailable: {e}")
+    if "kobo_engine" not in sys.modules:   # Kōbō's own server doesn't have them and says so in the page
+        logging.warning(f"[Kobo] 3D mesh nodes unavailable: {e}")
 
-from .facefix import NODE_CLASS_MAPPINGS as _FACE_NODES, NODE_DISPLAY_NAME_MAPPINGS as _FACE_NAMES
-NODE_CLASS_MAPPINGS.update(_FACE_NODES)
-NODE_DISPLAY_NAME_MAPPINGS.update(_FACE_NAMES)
+try:
+    from .facefix import NODE_CLASS_MAPPINGS as _FACE_NODES, NODE_DISPLAY_NAME_MAPPINGS as _FACE_NAMES
+    NODE_CLASS_MAPPINGS.update(_FACE_NODES)
+    NODE_DISPLAY_NAME_MAPPINGS.update(_FACE_NAMES)
+except Exception as e:
+    if "kobo_engine" not in sys.modules:
+        logging.warning(f"[Kobo] Fix face unavailable: {e}")
 
 __all__ = ["NODE_CLASS_MAPPINGS", "NODE_DISPLAY_NAME_MAPPINGS", "WEB_DIRECTORY"]
 
@@ -39,7 +44,7 @@ try:
     class _Missing:
         """Stand-in for a Kōbō module that failed to import: its routes still register and answer with the reason."""
         def __init__(self, name, err):
-            self._why = f"Kōbō's {name} module failed to load ({type(err).__name__}: {err}); see the ComfyUI log"
+            self._why = f"Kōbō's {name} module failed to load ({type(err).__name__}: {err}); see the log"
 
         def __getattr__(self, attr):
             raise RuntimeError(self._why)
@@ -145,7 +150,10 @@ try:
 
     @PromptServer.instance.routes.get("/lora-lab/devices")
     async def lora_lab_devices(request):
-        from comfy.cli_args import args
+        if hasattr(PromptServer.instance, "listen"):   # Kōbō's own server
+            args = PromptServer.instance
+        else:
+            from comfy.cli_args import args
         # On a cloud GPU (Kōbō Cloud) the PC's tunnel is what other devices open; the kit writes its addresses here.
         share = os.environ.get("ASA_SHARE_FILE")
         if share and os.path.isfile(share):
@@ -234,8 +242,10 @@ try:
     # and opens 📦 Models when there's nothing to draw with yet.
     @PromptServer.instance.routes.get("/lora-lab/edition")
     async def lora_lab_edition(request):
+        # What Kōbō's own server (kobo_app.py) can't do yet; ComfyUI has no such list.
+        own = getattr(PromptServer.instance, "abilities", {})
         return web.json_response({"standalone": os.environ.get("ASA_LAB_EDITION") == "standalone",
-                                  "version": os.environ.get("ASA_LAB_VERSION", "")})
+                                  "version": os.environ.get("ASA_LAB_VERSION", ""), **own})
 
     # 📦 Models: download the models in modelcatalog.json (one at a time, in the background).
     modelstore = _load("modelstore")

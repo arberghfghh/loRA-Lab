@@ -12,6 +12,7 @@ const isPhotoEngine = (e) => e === "klein" || e === "zimage";
 // Single-file checkpoints (model + text encoder + VAE in one file): SDXL and SD 1.5.
 const isCkptEngine = (e) => e === "sdxl" || e === "sd15";
 
+const canDraw = (e) => !edition.engines || edition.engines.includes(e);
 const ENGINE_LABEL = { sdxl: "SDXL", sd15: "SD1.5", anima: "Anima", klein: "Klein", zimage: "Z-Image" };
 const ENGINE_DEFAULTS = {
   sdxl:  { steps: 28, cfg: 6, sampler: "euler_ancestral", scheduler: "normal", clipSkip: "2", strength: 0.8 },
@@ -384,10 +385,14 @@ function modelList() {
 
 function renderSettings() {
   if (mode === "story" && !STORY_ENGINES.includes(S.engine)) S.engine = "anima";
+  if (!canDraw(S.engine)) S.engine = "sdxl";
   if (S.engine === "anima") loadAcTags();   // animaArtists needs the artist names
   for (const b of $("engineSeg").children) {
     b.classList.toggle("on", b.dataset.e === S.engine);
     b.style.display = mode !== "story" || STORY_ENGINES.includes(b.dataset.e) ? "" : "none";
+    b.dataset.about ||= b.title;
+    b.disabled = !canDraw(b.dataset.e);
+    b.title = b.disabled ? `${ENGINE_LABEL[b.dataset.e]} doesn't work in Kōbō's own engine yet` : b.dataset.about;
   }
   renderEngineThumbs(); renderPose(); renderSeq(); renderExtras();
   $("engineHint").textContent = {
@@ -1146,7 +1151,7 @@ function nodeErrorText(body) {
 // opts is the click event when bound as onclick; only { variations } changes anything.
 let queuing = false;   // true while generate() is building and sending a batch
 async function generate(opts) {
-  if (queuing) return toast("Still sending the last batch to ComfyUI…");
+  if (queuing) return toast("Still sending the last batch…");
   queuing = true;
   try { await generateNow(opts); } finally { queuing = false; }
 }
@@ -1228,7 +1233,7 @@ async function queueBatch(eng, batch, day) {
       cell.status = "error"; cell.error = nodeErrorText(err.body) || err.message;
       updateCell(batch, idx);
       if (err.refused) toast(cell.error);
-      else if (idx === 0) { toast(`ComfyUI rejected the job (${stem(batch.model)}):\n` + cell.error); for (let j = 1; j < batch.cells.length; j++) { batch.cells[j].status = "error"; batch.cells[j].error = "Skipped"; updateCell(batch, j); } break; }
+      else if (idx === 0) { toast(`Kōbō couldn't start the job (${stem(batch.model)}):\n` + cell.error); for (let j = 1; j < batch.cells.length; j++) { batch.cells[j].status = "error"; batch.cells[j].error = "Skipped"; updateCell(batch, j); } break; }
     }
   }
 }
@@ -1423,7 +1428,7 @@ let ws, wsTries = 0;
 function connect() {
   ws = new WebSocket(`${location.protocol === "https:" ? "wss" : "ws"}://${location.host}/ws?clientId=${encodeURIComponent(clientId)}`);
   ws.binaryType = "arraybuffer";
-  ws.onopen = () => { wsTries = 0; $("dot").classList.add("on"); $("conn").textContent = "Connected to ComfyUI"; for (const pid of [...jobs.keys()]) fetchHistory(pid); };
+  ws.onopen = () => { wsTries = 0; $("dot").classList.add("on"); $("conn").textContent = "Connected"; for (const pid of [...jobs.keys()]) fetchHistory(pid); };
   ws.onclose = () => { $("dot").classList.remove("on"); $("conn").textContent = "Disconnected — retrying…"; setTimeout(connect, Math.min(10000, 1000 * ++wsTries)); };
   ws.onmessage = (ev) => {
     if (typeof ev.data !== "string") return onBinary(ev.data);
@@ -1499,8 +1504,8 @@ function showLb() {
       lists.faceFix && lists.sdpose.length ? el("button", { class: "btn sm", text: "Fix face", title: "Redraw the face at full size with this picture's own model, LoRAs and prompt, then paste it back (about a minute)", onclick: (ev) => fixFace(ev.currentTarget) }) : null,
       el("button", { class: "btn sm", text: "⤢ Upscale 4×", title: "Real-ESRGAN 4× upscale (about a minute)", onclick: (ev) => runImageTool("upscale", ev.currentTarget) }),
       lists.usdu && lists.upscale.length ? el("button", { class: "btn sm", text: "Upscale + redraw", title: "2× bigger, then redrawn in tiles with this picture's own model, LoRAs and prompt for real new detail (a few minutes)", onclick: (ev) => redrawUpscale(ev.currentTarget) }) : null,
-      el("button", { class: "btn sm", text: "Remove background", title: "BiRefNet cut-out with a transparent background", onclick: (ev) => runImageTool("cutout", ev.currentTarget) }),
-      el("button", { class: "btn sm", text: "Make 3D", title: "Open this image in the 3D tab", onclick: () => { $("lb").classList.remove("on"); set3dSource({ name: it.image.filename, subfolder: it.image.subfolder || "", type: it.image.type || "output" }); showTab("3d"); } }),
+      edition.engines && !lists.bgRemoval.length ? null : el("button", { class: "btn sm", text: "Remove background", title: "BiRefNet cut-out with a transparent background", onclick: (ev) => runImageTool("cutout", ev.currentTarget) }),
+      (edition.off || []).includes("3d") ? null : el("button", { class: "btn sm", text: "Make 3D", title: "Open this image in the 3D tab", onclick: () => { $("lb").classList.remove("on"); set3dSource({ name: it.image.filename, subfolder: it.image.subfolder || "", type: it.image.type || "output" }); showTab("3d"); } }),
       el("button", { class: "btn sm", text: "Info", title: "How this image was made: model, LoRAs, prompt and settings", onclick: () => { $("lb").classList.remove("on"); showTab("info"); loadInfo({ filename: it.image.filename, subfolder: it.image.subfolder || "", type: it.image.type || "output" }); } })));
 }
 
@@ -1902,7 +1907,7 @@ async function analyzeRef(file, { upload = true, quiet = false } = {}) {
     describeRef("anima");   // Anima's box gets its sentences without a click
   } catch (err) {
     const downloading = /downloading the image tagger \(/i.test(err.message);
-    if (!quiet) toast(ROUTE_MISSING.test(err.message) ? "The tagger isn't loaded — restart ComfyUI once."
+    if (!quiet) toast(ROUTE_MISSING.test(err.message) ? "The tagger isn't loaded — restart Kōbō once."
       : downloading ? err.message : "Tagging failed: " + err.message, downloading);
   } finally {
     $("dropText").textContent = "Drop or paste another image to replace";
@@ -2063,7 +2068,7 @@ $("refShape").onclick = matchRefShape;
 // A missing server route shows up as 404 or 405 depending on which static route catches it.
 const ROUTE_MISSING = /not found|method not allowed/i;
 const dolphinError = (err) => ROUTE_MISSING.test(err.message)
-  ? "The prompt writer isn't loaded — restart ComfyUI once." : "Prompt writer: " + err.message;
+  ? "The prompt writer isn't loaded — restart Kōbō once." : "Prompt writer: " + err.message;
 const dolphinTarget = () => S.engine === "sdxl" ? (qualityKey("sdxl", E().model) === "pony" ? "pony" : "illustrious") : S.engine;
 async function askDolphin(idea, target, newLook, nude, notes = "") {
   const ch = activeChar();
@@ -2666,7 +2671,7 @@ function renderTagModels(avail) {
     if (avail) {
       cb.disabled = !avail[cb.value];
       cb.parentElement.title = avail[cb.value] ? "" : (cb.value === "joycaption"
-        ? "Not installed: add the joycaption-beta-one model to Ollama" : "Model files not found in ComfyUI's models folder");
+        ? "Not installed: add the joycaption-beta-one model to Ollama" : "Model files not found in the models folder");
     }
   }
 }
@@ -3183,6 +3188,7 @@ const charRouteError = (err, what) => ROUTE_MISSING.test(err.message) ? "Restart
 
 function showTab(t) {
   if (tab === "chat" && t !== "chat") leaveChat();   // learn from what was said
+  if ((edition.off || []).includes(t)) t = "results";
   tab = ["chars", "3d", "train", "images", "info", "game", "novel", "chat", "manga", "workflow", "share"].includes(t) || (t === "story" && mode === "story") ? t : "results"; store.set("tab", tab);
   document.body.dataset.tab = tab;
   for (const b of document.querySelectorAll("button[data-tab]")) b.classList.toggle("on", b.dataset.tab === tab);
@@ -3319,7 +3325,7 @@ function renderInfo() {
     el("b", { text: l.name }), el("span", { class: "hint", text: "strength " + l.strength }), el("span", { class: "grow" }), have(localFile(l.name, lists.loras))))
     : el("div", { class: "hint", text: info.found ? "None used." : "Unknown." })));
   if (info.prompt) out.push(...sec("Prompt", box(info.prompt), el("div", { class: "iibar" }, copy(info.prompt))));
-  if (info.characters.length) out.push(...sec(info.software.some(s => /ComfyUI/.test(s)) ? "Text boxes" : "Character prompts", info.characters.map(box)));
+  if (info.characters.length) out.push(...sec(info.software.some(s => /ComfyUI|Kōbō/.test(s)) ? "Text boxes" : "Character prompts", info.characters.map(box)));
   if (info.negative) out.push(...sec("Negative prompt", box(info.negative), el("div", { class: "iibar" }, copy(info.negative))));
   const kv = Object.entries(info.settings);
   if (kv.length) out.push(...sec("Settings", el("dl", { class: "iikv" }, kv.flatMap(([k, v]) => [el("dt", { text: k }), el("dd", { text: String(v) })]))));
@@ -4866,7 +4872,7 @@ async function drawStory(onlyScene) {
     } catch (err) {
       cell.status = "error"; cell.error = nodeErrorText(err.body) || err.message;
       if (err.refused) toast(cell.error);
-      else if (idx === 0) { toast("ComfyUI rejected the job:\n" + cell.error); batch.cells.forEach((c, j) => { if (j) { c.status = "error"; c.error = "Skipped"; } }); break; }
+      else if (idx === 0) { toast("Kōbō couldn't start the job:\n" + cell.error); batch.cells.forEach((c, j) => { if (j) { c.status = "error"; c.error = "Skipped"; } }); break; }
     }
   }
   saveBatches(); updateProgress(); renderStoryView();
@@ -5634,7 +5640,7 @@ async function drawManga(m, key, page) {
     } catch (err) {
       cell.status = "error"; cell.error = nodeErrorText(err.body) || err.message;
       if (err.refused) toast(cell.error);
-      else if (idx === 0) { toast("ComfyUI rejected the job:\n" + cell.error); batch.cells.forEach((x, j) => { if (j) { x.status = "error"; x.error = "Skipped"; } }); break; }
+      else if (idx === 0) { toast("Kōbō couldn't start the job:\n" + cell.error); batch.cells.forEach((x, j) => { if (j) { x.status = "error"; x.error = "Skipped"; } }); break; }
     }
   }
   saveBatches(); updateProgress();
@@ -6399,7 +6405,7 @@ async function drawChatStory(c, chat, only) {
     } catch (err) {
       cell.status = "error"; cell.error = nodeErrorText(err.body) || err.message;
       if (err.refused) toast(cell.error);
-      else if (idx === 0) { toast("ComfyUI rejected the job:\n" + cell.error); batch.cells.forEach((x, j) => { if (j) { x.status = "error"; x.error = "Skipped"; } }); break; }
+      else if (idx === 0) { toast("Kōbō couldn't start the job:\n" + cell.error); batch.cells.forEach((x, j) => { if (j) { x.status = "error"; x.error = "Skipped"; } }); break; }
     }
   }
   saveBatches(); updateProgress(); renderChatStory();
@@ -6611,7 +6617,7 @@ async function drawGameArt(g, only) {
     } catch (err) {
       cell.status = "error"; cell.error = nodeErrorText(err.body) || err.message;
       if (err.refused) toast(cell.error);
-      else if (idx === 0) { toast("ComfyUI rejected the job:\n" + cell.error); batch.cells.forEach((c, j) => { if (j) { c.status = "error"; c.error = "Skipped"; } }); break; }
+      else if (idx === 0) { toast("Kōbō couldn't start the job:\n" + cell.error); batch.cells.forEach((c, j) => { if (j) { c.status = "error"; c.error = "Skipped"; } }); break; }
     }
   }
   saveBatches(); updateProgress(); renderGameArt();
@@ -6781,7 +6787,7 @@ function renderGameRpg() {
   const installs = st.installs || [];
   d.append(el("div", { class: "hint", text: installs.length
     ? "" + installs.map(i => `RPG Maker ${i.engine.toUpperCase()}: ${i.exe}`).join(" · ")
-    : "RPG Maker MV (or MZ) isn't installed on the ComfyUI PC yet. Install it (e.g. on Steam) and make a new project (File → New Project): Kōbō finds it by itself and links it to this game." }));
+    : "RPG Maker MV (or MZ) isn't installed on this PC yet. Install it (e.g. on Steam) and make a new project (File → New Project): Kōbō finds it by itself and links it to this game." }));
   if (rpg.project) {
     const p = (st.projects || []).find(x => x.path.toLowerCase() === rpg.project.toLowerCase());
     d.append(el("div", { class: "rpgproj" },
@@ -7320,12 +7326,13 @@ function renderPose() {
   if (shape) $("poseShape").textContent = `Match the sketch's shape (${shape.w} × ${shape.h})`;
   const img2img = refActive() && !(S.engine === "klein" && S.kleinRefMode === "reference");
   const onlyPose = S.poseKind === "pose";
-  let note = sup === "cn" ? `Using ${stem(poseNet().name)}${onlyPose ? " on the skeleton SDPose finds in the picture" : ""}.`
+  let note = edition.engines && !sup ? "Following a sketch or pose doesn't work in Kōbō's own engine yet."
+    : sup === "cn" ? `Using ${stem(poseNet().name)}${onlyPose ? " on the skeleton SDPose finds in the picture" : ""}.`
     : sup === "lllite" ? `Using ${stem(animaPatch())} (Anima ControlNet-LLLite).`
     : sup === "klein" ? "Klein reads the sketch as an extra reference image for the pose and expression."
     : onlyPose && (S.engine === "anima" || S.engine === "klein") ? `${ENGINE_LABEL[S.engine]} can't copy only the pose. Use Illustrious / Pony for that, or pick line art or a rough sketch above.`
-    : onlyPose && S.engine === "sdxl" && !lists.sdpose.length ? "Needs sdpose_wholebody_fp16 in models/checkpoints. Restart ComfyUI after adding it."
-    : S.engine === "sdxl" ? (onlyPose ? "Needs an openpose or Union ControlNet in models/controlnet." : "Needs a ControlNet model in models/controlnet.") + " Restart ComfyUI after adding one."
+    : onlyPose && S.engine === "sdxl" && !lists.sdpose.length ? "Needs sdpose_wholebody_fp16 in models/checkpoints. Restart Kōbō after adding it."
+    : S.engine === "sdxl" ? (onlyPose ? "Needs an openpose or Union ControlNet in models/controlnet." : "Needs a ControlNet model in models/controlnet.") + " Restart Kōbō after adding one."
     : S.engine === "anima" ? "Needs an Anima LLLite model (e.g. anima-lllite-any-test-like-v2) in models/model_patches."
     : `${ENGINE_LABEL[S.engine]} can't follow a sketch. Use Illustrious / Pony, Anima or Klein.`;
   if (sup && img2img) note += " The reference image is also on, so the picture starts from it; turn it off if the pose doesn't come through.";
@@ -7497,9 +7504,9 @@ $("restartBtn").onclick = async () => {
   btn.disabled = true; btn.textContent = "↻ Restarting…";
   try { await post("/lora-lab/restart", {}); }
   catch (err) {
-    toast(err.message === "not_launcher" ? "ComfyUI was started outside the Kōbō app, so only the page is reloaded."
+    toast(err.message === "not_launcher" ? "Kōbō wasn't started by its app, so only the page is reloaded."
       : ROUTE_MISSING.test(err.message) ? "Close and reopen the Kōbō app once to turn on ↻ Restart. Reloading the page for now."
-      : "Couldn't restart ComfyUI: " + err.message + ". Reloading the page.");
+      : "Couldn't restart Kōbō: " + err.message + ". Reloading the page.");
     return setTimeout(() => location.reload(), 2500);
   }
   // Wait for ComfyUI to go down and come back, then reload.
@@ -7512,7 +7519,7 @@ $("restartBtn").onclick = async () => {
     else if (wentDown) return location.reload();
   }
   btn.disabled = false; btn.textContent = "↻ Restart";
-  toast("ComfyUI didn't come back after 5 minutes. Close and reopen the Kōbō app.");
+  toast("Kōbō didn't come back after 5 minutes. Close and reopen the Kōbō app.");
 };
 // 📱 Devices: the address (and QR code) other devices on the same Wi-Fi can open.
 $("devBtn").onclick = async () => {
@@ -7525,7 +7532,7 @@ $("devBtn").onclick = async () => {
   if (!info) return dlg.replaceChildren(el("h3", { text: "Open Kōbō on another device" }),
     el("p", { text: "This needs the newer Kōbō server. Press ↻ Restart once, then try again." }), close);
   if (!info.lan || !info.urls.length) return dlg.replaceChildren(el("h3", { text: "Open Kōbō on another device" }),
-    el("p", { text: info.note ? info.note : info.lan ? "This computer isn't connected to a network right now." : "ComfyUI only accepts this computer at the moment. Start it with --listen 0.0.0.0 (the Kōbō app does this) so phones and other PCs on your Wi-Fi can connect." }), close);
+    el("p", { text: info.note ? info.note : info.lan ? "This computer isn't connected to a network right now." : "Kōbō only accepts this computer at the moment. Start it with --listen 0.0.0.0 (the Kōbō app does this) so phones and other PCs on your Wi-Fi can connect." }), close);
   const url = info.urls[0];
   const qr = el("img", { class: "qr", alt: "QR code for " + url, src: "/lora-lab/devices/qr?text=" + encodeURIComponent(url) });
   qr.onerror = () => qr.remove();
@@ -7535,10 +7542,10 @@ $("devBtn").onclick = async () => {
       el("button", { class: "btn sm", text: "Copy", onclick: async () => (await copyText(u)) ? toast("Address copied", true) : toast("Couldn't copy: select the address instead.") }))),
     // On a cloud GPU (Kōbō Cloud, info.note set) other devices go through the PC's SSH tunnel instead of ComfyUI.
     el("ol", {}, el("li", { text: info.note ? "Keep the PC that started the cloud GPU on, with its SSH window open; pictures are still made on the cloud GPU."
-        : "Keep this computer on and ComfyUI running; everything still runs on this PC's GPU." }),
+        : "Keep this computer on and Kōbō running; everything still runs on this PC's GPU." }),
       el("li", { text: "On a phone, use the browser menu → Add to Home screen to get a Kōbō app icon." }),
       el("li", { text: info.note ? "If it doesn't load: in Windows Security → Firewall → Allow an app, tick Private for OpenSSH SSH Client (Windows asks the first time), and make sure this Wi-Fi is set to Private."
-        : "If it doesn't load: in Windows Security → Firewall → Allow an app, tick Private for Python (ComfyUI), and make sure this Wi-Fi is set to Private." })),
+        : "If it doesn't load: in Windows Security → Firewall → Allow an app, tick Private for Python, and make sure this Wi-Fi is set to Private." })),
     close);
 };
 $("themeBtn").onclick = () => {
@@ -7551,6 +7558,7 @@ $("modeMini").onclick = () => switchMode(mode === "adult" ? "general" : "adult")
 // ---------- 📦 Models ----------
 // Downloads from modelcatalog.json on the server, one at a time in the background (it keeps going with the window
 // closed). The standalone app (edition.standalone) opens this by itself while there's nothing to draw with.
+// engines / off: what Kōbō's own server draws with, and the tabs it can't run yet; both missing on ComfyUI, which does it all.
 let edition = { standalone: false }, mdlState = null, mdlPicked = null, mdlPolling = false;
 const mdlSize = (n) => n >= 1e9 ? (n / 1e9).toFixed(1) + " GB" : Math.max(1, Math.round(n / 1e6)) + " MB";
 const hasDrawModel = () => lists.checkpoints.some(n => !is3dCheckpoint(n)) || lists.diffusion_models.length > 0 || lists.unet_gguf.length > 0;
@@ -7662,8 +7670,10 @@ $("clearResults").onclick = () => {
   renderResults();
   connect();
   edition = await api("/lora-lab/edition").catch(() => edition);
+  for (const b of document.querySelectorAll("button[data-tab]")) if ((edition.off || []).includes(b.dataset.tab)) b.style.display = "none";
+  if ((edition.off || []).includes("train")) $("charLearn").style.display = "none";
   try { await Promise.all([loadModels(), loadLoras()]); }
-  catch (e) { toast("Couldn't load model lists from ComfyUI: " + e.message); }
+  catch (e) { toast("Couldn't load the model lists: " + e.message); }
   // An 18+ workspace remembered without the age answer (e.g. a copied browser profile) goes back to General.
   if (edition.standalone && mode !== "general" && !store.get("ageOk", false)) switchMode("general");
   if (edition.standalone && !hasDrawModel()) openModels(true);

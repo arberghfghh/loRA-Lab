@@ -135,6 +135,7 @@ textarea { resize: vertical; min-height: 64px; }
 .qs button.on .qimg::after { content: "✓"; position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; background: rgba(123, 92, 255, .35);
   color: #fff; font-size: 22px; font-weight: 800; }
 .qs button.on { color: var(--accent); font-weight: 650; }
+.qs button:disabled { opacity: .4; cursor: not-allowed; }
 
 /* LoRA add-ons */
 .loras { display: flex; flex-direction: column; gap: 6px; }
