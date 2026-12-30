@@ -1,6 +1,10 @@
 {
-  "_about": "Models the 📦 Models window can download. folder = a ComfyUI model folder (first path wins), or @models/<sub> for a folder under ComfyUI/models. ollama = a model pulled into Ollama; ollama_gguf = a GGUF downloaded, then registered in Ollama under that name.",
+  "_about": "Models the 📦 Models window can download. folder = a model folder (first path wins), or @models/<sub> for a folder under Kobo/models. ollama = a model pulled into Ollama; ollama_gguf = a GGUF downloaded, then registered in Ollama under that name. engine = only offered when Kōbō's drawing engine for this graphics card can draw with it.",
   "groups": [
+    {
+      "id": "draw",
+      "name": "Drawing models"
+    },
     {
       "id": "writer",
       "name": "AI writer (stories, prompts, chat, manga)"
@@ -15,6 +19,67 @@
     }
   ],
   "items": [
+    {
+      "id": "anima",
+      "group": "draw",
+      "engine": "anima",
+      "name": "Anima Turbo v1.2 (anime)",
+      "about": "Draws anime pictures in about 10 steps; pick Anima in the page. With its text encoder and VAE. On cards with less than 7 GB Kōbō compresses it by itself.",
+      "license": "CircleStone Labs Non-Commercial: you may sell the pictures, but not use the model in a paid product or service",
+      "vram": 4,
+      "files": [
+        {
+          "folder": "diffusion_models",
+          "name": "anima-turbo-v1.2.safetensors",
+          "size": 4182230656,
+          "url": "https://huggingface.co/circlestone-labs/Anima/resolve/main/split_files/diffusion_models/anima-turbo-v1.2.safetensors"
+        },
+        {
+          "folder": "text_encoders",
+          "name": "qwen_3_06b_base.safetensors",
+          "size": 1192135096,
+          "url": "https://huggingface.co/circlestone-labs/Anima/resolve/main/split_files/text_encoders/qwen_3_06b_base.safetensors"
+        },
+        {
+          "folder": "vae",
+          "name": "qwen_image_vae.safetensors",
+          "size": 253806246,
+          "url": "https://huggingface.co/circlestone-labs/Anima/resolve/main/split_files/vae/qwen_image_vae.safetensors"
+        }
+      ]
+    },
+    {
+      "id": "speed15",
+      "group": "draw",
+      "engine": "sd15",
+      "name": "Speed LoRA for SD 1.5 (LCM)",
+      "about": "Turns on Fast for SD 1.5: a picture in 8 steps instead of 28.",
+      "license": "OpenRAIL++: you may sell the pictures",
+      "files": [
+        {
+          "folder": "loras",
+          "name": "lcm-lora-sdv1-5.safetensors",
+          "size": 134621556,
+          "url": "https://huggingface.co/latent-consistency/lcm-lora-sdv1-5/resolve/main/pytorch_lora_weights.safetensors"
+        }
+      ]
+    },
+    {
+      "id": "speedxl",
+      "group": "draw",
+      "engine": "sdxl",
+      "name": "Speed LoRA for SDXL (Lightning, 8 steps)",
+      "about": "Turns on Fast for Illustrious, Pony and other SDXL checkpoints: a picture in 8 steps instead of 28.",
+      "license": "OpenRAIL++: you may sell the pictures",
+      "files": [
+        {
+          "folder": "loras",
+          "name": "sdxl_lightning_8step_lora.safetensors",
+          "size": 393854592,
+          "url": "https://huggingface.co/ByteDance/SDXL-Lightning/resolve/main/sdxl_lightning_8step_lora.safetensors"
+        }
+      ]
+    },
     {
       "id": "writer4b",
       "group": "writer",

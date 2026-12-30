@@ -135,6 +135,7 @@ textarea { resize: vertical; min-height: 64px; }
 .qs button.on .qimg::after { content: "✓"; position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; background: rgba(123, 92, 255, .35);
   color: #fff; font-size: 22px; font-weight: 800; }
 .qs button.on { color: var(--accent); font-weight: 650; }
+.qs button:disabled { opacity: .4; cursor: not-allowed; }
 
 /* LoRA add-ons */
 .loras { display: flex; flex-direction: column; gap: 6px; }
@@ -800,8 +801,10 @@ header.topbar { min-height: 56px; padding: 8px 20px; }
 :root:not([data-theme="dark"]) .viewseg, :root:not([data-theme="dark"]) .mixseg { background: var(--panel2); }
 .viewseg button, .mixseg button { min-height: 32px; padding: 0 12px; border: 0; border-radius: 7px; background: none; color: var(--muted); font-size: 13px; font-weight: 500; cursor: pointer; }
 .viewseg button:hover, .mixseg button:hover { color: var(--text); }
-.viewseg button.on, .mixseg:has(#loraMix:checked) button[data-mix="1"], .mixseg:has(#loraMix:not(:checked)) button[data-mix="0"] { background: var(--line); color: var(--accent); font-weight: 650; }
+.viewseg button.on, .mixseg button.on, .mixseg:has(#loraMix:checked) button[data-mix="1"], .mixseg:has(#loraMix:not(:checked)) button[data-mix="0"] { background: var(--line); color: var(--accent); font-weight: 650; }
 .mixseg { display: grid; grid-template-columns: 1fr 1fr; margin: 8px 0 4px; }
+.mixseg.speedseg { grid-template-columns: repeat(3, auto); margin-top: 0; }
+.speedseg button[aria-disabled] { opacity: .45; }
 
 /* Controls */
 .btn, .pill, .chip { border-radius: 8px; }
@@ -870,7 +873,7 @@ body:not([data-tab="results"]) .toptitle, body:not([data-tab="results"]) .viewse
 .composer .hint:empty { display: none; }
 .composer .genrow { flex-wrap: wrap; gap: 6px 10px; margin: 0; }
 .composer .genrow .chips { flex: 1 1 320px; order: 1; display: flex; flex-wrap: wrap; justify-content: flex-start; gap: 6px; max-width: none; margin: 0; }
-.composer .genrow .genbtn { order: 2; }
+.composer .genrow .genbtn, .composer .genrow .speedseg { order: 2; margin: 0; }
 .composer .genrow .sum { order: 3; flex: 1 1 100%; font-size: 12.5px; }
 .chip, :root[data-theme="dark"] .chip { display: inline-flex; align-items: center; gap: 6px; min-height: 36px; padding: 0 10px; border: 0; background: var(--panel2); font-size: 13px; }
 .chip svg.i { width: 15px; height: 15px; }
@@ -922,7 +925,7 @@ body:not([data-tab="results"]) .toptitle, body:not([data-tab="results"]) .viewse
   .toolbar { flex: 1 1 100%; justify-content: flex-start; }
   main, aside.panel { width: 100%; min-width: 0; }
   aside.panel { border: 0; border-top: 1px solid var(--line); }
-  .composer .genrow .genbtn { flex: 1 1 100%; }
+  .composer .genrow .genbtn, .composer .genrow .speedseg { flex: 1 1 100%; }
 }
 .tdhead { display: flex; align-items: center; gap: 16px; padding: 0 16px; border-bottom: 1px solid var(--line); flex: none; }
 .tdhead button { min-height: 52px; padding: 0; border: 0; border-bottom: 2px solid transparent; background: none; color: var(--muted); font-size: 14px; font-weight: 500; cursor: pointer; }

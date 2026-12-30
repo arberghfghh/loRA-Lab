@@ -25,15 +25,15 @@ from concurrent.futures import ThreadPoolExecutor
 import numpy as np
 from PIL import Image, ImageOps
 
-import folder_paths
+from kobo_engine import paths as folders
 
 MODEL_NAME = "wd-eva02-tagger-2026-canary"   # WD EVA02-L fine-tuned on Danbooru up to May 2026 (16.5k tags), timm weights
-MODEL_DIR = os.path.join(folder_paths.models_dir, "wd_tagger", MODEL_NAME)
-PIXAI_DIR = os.path.join(folder_paths.models_dir, "pixai_tagger", "pixai-tagger-v1.0")
-PIXAI_ADDONS = os.path.join(folder_paths.models_dir, "pixai_tagger", "addons")
-HARUKA_DIR = os.path.join(folder_paths.models_dir, "haruka_tagger")   # KaraKaraWitch/haruka-tagger
-E621_DIR = os.path.join(folder_paths.models_dir, "e621_tagger", "z3d-e621-convnext")  # toynya/Z3D-E621-Convnext
-CAMIE_DIR = os.path.join(folder_paths.models_dir, "camie_tagger")   # Camais03/camie-tagger-v2
+MODEL_DIR = os.path.join(folders.models_dir, "wd_tagger", MODEL_NAME)
+PIXAI_DIR = os.path.join(folders.models_dir, "pixai_tagger", "pixai-tagger-v1.0")
+PIXAI_ADDONS = os.path.join(folders.models_dir, "pixai_tagger", "addons")
+HARUKA_DIR = os.path.join(folders.models_dir, "haruka_tagger")   # KaraKaraWitch/haruka-tagger
+E621_DIR = os.path.join(folders.models_dir, "e621_tagger", "z3d-e621-convnext")  # toynya/Z3D-E621-Convnext
+CAMIE_DIR = os.path.join(folders.models_dir, "camie_tagger")   # Camais03/camie-tagger-v2
 JOYCAPTION_MODEL = "joycaption-beta-one"
 
 # Default for training / prompt-writer tagging: PixAI + Haruka (cheap); JoyCaption only on request.
@@ -112,7 +112,7 @@ def _ort_session(path):
     opts.intra_op_num_threads = ORT_THREADS
     opts.inter_op_num_threads = 1
     opts.execution_mode = ort.ExecutionMode.ORT_SEQUENTIAL
-    # CPU on purpose: onnxruntime-directml was 7x faster standalone but crashed the ComfyUI server (access violation).
+    # CPU on purpose: onnxruntime-directml was 7x faster on its own but crashed the server (access violation).
     return ort.InferenceSession(path, sess_options=opts, providers=["CPUExecutionProvider"])
 
 
@@ -350,6 +350,7 @@ def _camie(data):
 class _PixAI:
     def __init__(self):
         import torch
+        from kobo_engine import nvidia
         from safetensors import safe_open
         from safetensors.torch import load_file
 
@@ -363,8 +364,8 @@ class _PixAI:
         for cat, count in cfg["tags_split"]:
             self.kinds += [({"style": "artist"}.get(cat, cat), float(thresholds.get(cat, 0.3)))] * count
         self.size = int(cfg.get("img_size", 1008))
-        self.device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
-        self.dtype = torch.float16 if self.device.type == "cuda" else torch.float32
+        self.device = torch.device("cuda" if nvidia.usable() else "cpu")
+        self.dtype = torch.float16 if self.device.type == "cuda" and nvidia.half() else torch.float32
         skip = ("auto_map", "custom_pipelines", "architectures", "transformers_version")
         with torch.device("meta"):   # every weight comes from the file: skips ~9 s of random init on the CPU
             model = pixai_vitdet.ViTDetCls(pixai_vitdet.ViTDetClsConfig(**{k: v for k, v in cfg.items() if k not in skip}))

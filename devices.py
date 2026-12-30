@@ -10,10 +10,10 @@ import socket
 import threading
 import time
 
-import folder_paths
+from kobo_engine import paths as folders
 from PIL import Image, ImageOps
 
-THUMBS = os.path.join(folder_paths.get_user_directory(), "default", "lora-lab-thumbs")
+THUMBS = os.path.join(folders.get_user_directory(), "default", "lora-lab-thumbs")
 SIZES = (256, 384, 512, 768, 1024)   # widths the page may ask for (rounded up), so the cache stays small
 EXTS = (".png", ".jpg", ".jpeg", ".webp")
 KEEP_DAYS = 45                        # thumbnails not shown for this long are removed at start-up
@@ -21,7 +21,7 @@ KEEP_DAYS = 45                        # thumbnails not shown for this long are r
 
 def image_path(filename, subfolder="", kind="output"):
     """Absolute path of an output/input/temp image, or None if it's outside that folder or not an image."""
-    base = folder_paths.get_directory_by_type(kind if kind in ("output", "input", "temp") else "output")
+    base = folders.get_directory_by_type(kind if kind in ("output", "input", "temp") else "output")
     if not base or not filename:
         return None
     base = os.path.abspath(base)
@@ -94,7 +94,7 @@ def gzipped(path):
     return data, etag
 
 
-SHARE = os.path.join(folder_paths.get_output_directory(), "ASA-Share")   # Share Files tab: what other devices upload / download
+SHARE = os.path.join(folders.get_output_directory(), "ASA-Share")   # Share Files tab: what other devices upload / download
 
 
 def share_list(folder=SHARE):

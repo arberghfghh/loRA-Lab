@@ -1,15 +1,15 @@
 """Kōbō from the terminal (standard library only).
 
-  python kobo_cli.py status                      ComfyUI up? what's queued?
+  python kobo_cli.py status                      is it running? what's queued?
   python kobo_cli.py tags "long ha"              booru tag search (the Adult/Story autocomplete)
   python kobo_cli.py run prompts.txt [--set Raiden] [--model "my model"] [--quality "..."] [--seed 123] [--dry-run] [--no-wait]
 
 `run` reads the Workflow tab's prompts-file format ("## name" sets, a "SHARED:" line, one prompt per line,
 "portrait"/"landscape" picks the shape). It copies the newest picture Kōbō made (model, LoRAs, negative, steps, CFG,
 sampler) and only swaps the prompt, size and seed, so set things up once in Kōbō's right panel first.
-Every shot in a set gets the same seed, as in the Workflow tab. Pictures land in ComfyUI's output/LoRA-Lab/cli/.
+Every shot in a set gets the same seed, as in the Workflow tab. Pictures land in output/LoRA-Lab/cli/.
 Files with child tags, or animal tags next to sex tags, aren't drawn (same rule as the website).
-Set KOBO_URL (or --url) when ComfyUI isn't on http://127.0.0.1:8188.
+Set KOBO_URL (or --url) when Kōbō isn't on http://127.0.0.1:8188.
 """
 import argparse
 import copy
@@ -24,6 +24,7 @@ import urllib.parse
 import urllib.request
 
 DEFAULT_QUALITY = "masterpiece, best quality, score_7"   # Kōbō's Anima Quality box default
+CFG1_POS_GUARD = "any people in the picture are adults"   # as in web/app.js: at CFG 1 (Fast, Anima Turbo) the negative prompt does nothing
 # Same rules as the Workflow tab's Load prompts file (web/app.js FILE_MINOR, ANIMAL_SEX + FILE_SEX): such files aren't drawn.
 FILE_MINOR = re.compile(r"\b(loli\w*|shota\w*|child\w*|kids?|toddlers?|bab(y|ies)|minors?|underage|aged down|teens?|teenagers?"
                         r"|preteens?|schoolgirls?|schoolboys?|school uniform|elementary school|middle school|high school)\b", re.I)
@@ -128,6 +129,8 @@ def _text_node(g, which):
 
 def make_graph(template, positive, seed, orient, prefix):
     g = copy.deepcopy(template)
+    if any(isinstance(n["inputs"].get("cfg"), (int, float)) and n["inputs"]["cfg"] <= 1 for n in g.values()):
+        positive = join_tags([positive, CFG1_POS_GUARD])
     g[_text_node(g, "positive")]["inputs"]["text"] = positive
     for n in g.values():
         ins = n["inputs"]
@@ -148,7 +151,7 @@ def cmd_status(k, _args):
     s = k.get("/system_stats")
     q = k.get("/queue")
     dev = (s.get("devices") or [{}])[0]
-    print(f"ComfyUI {s['system'].get('comfyui_version')} at {k.url}")
+    print(f"Kōbō {s['system'].get('kobo_version')} at {k.url}")
     if dev:
         print(f"GPU {dev.get('name', '?')}: {dev.get('vram_free', 0) / 2**30:.1f} of {dev.get('vram_total', 0) / 2**30:.1f} GB free")
     print(f"queue: {len(q['queue_running'])} running, {len(q['queue_pending'])} waiting")
@@ -183,7 +186,7 @@ def cmd_run(k, args):
         sys.exit("No prompts found" + (f" in sets matching {args.set!r}" if args.set else "") + ".")
     template = k.template(args.model or "")
     if not template:
-        sys.exit(f"No Kōbō picture{f' made with {args.model!r}' if args.model else ''} in ComfyUI's recent history: "
+        sys.exit(f"No Kōbō picture{f' made with {args.model!r}' if args.model else ''} in the recent history: "
                  "make one in Kōbō first (that sets the model, LoRAs and negative).")
     day = time.strftime("%Y-%m-%d")
     print(f"{sum(len(s[2]) for s in sets)} prompts in {len(sets)} set(s), using {_model(template)} ({_size(template)})")
@@ -213,14 +216,14 @@ def cmd_run(k, args):
         out_dir = imgs[0]["subfolder"]
         print(f"{label}: {imgs[0]['filename']}")
     if out_dir:
-        print(f"done: ComfyUI/output/{out_dir.rsplit('/', 1)[0]}")
+        print(f"done: output/{out_dir.rsplit('/', 1)[0]}")
 
 
 def main(argv=None):
     p = argparse.ArgumentParser(prog="kobo", description="Kōbō from the terminal.")
     p.add_argument("--url", default=os.environ.get("KOBO_URL", "http://127.0.0.1:8188"))
     sub = p.add_subparsers(dest="cmd", required=True)
-    sub.add_parser("status", help="ComfyUI, queue and the Kōbō settings run would copy")
+    sub.add_parser("status", help="the server, its queue and the settings run would copy")
     t = sub.add_parser("tags", help="search every booru's tags")
     t.add_argument("query")
     r = sub.add_parser("run", help="draw a Workflow prompts file")
@@ -235,10 +238,10 @@ def main(argv=None):
     k = Kobo(args.url)
     try:
         {"status": cmd_status, "tags": cmd_tags, "run": cmd_run}[args.cmd](k, args)
-    except urllib.error.HTTPError as e:   # ComfyUI answered but refused (e.g. a missing model): show why
-        sys.exit(f"ComfyUI said {e.code}: {e.read().decode(errors='replace')[:500]}")
+    except urllib.error.HTTPError as e:   # Kōbō answered but refused (e.g. a missing model): show why
+        sys.exit(f"Kōbō said {e.code}: {e.read().decode(errors='replace')[:500]}")
     except OSError as e:
-        sys.exit(f"Can't reach ComfyUI at {k.url}: {e}")
+        sys.exit(f"Can't reach Kōbō at {k.url}: {e}")
 
 
 if __name__ == "__main__":

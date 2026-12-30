@@ -7,7 +7,7 @@ import re
 import struct
 import threading
 
-import folder_paths
+from kobo_engine import paths as folders
 
 from . import loraflags
 
@@ -51,9 +51,9 @@ def _lora_triggers(path):
 def secret_words():
     """Activation words the user set in Kōbō plus the ones inside the LoRA files (lowercase)."""
     words = set(w.lower() for w in loraflags.load()["words"].values())
-    for name in folder_paths.get_filename_list("loras"):
+    for name in folders.get_filename_list("loras"):
         if name.lower().endswith(".safetensors"):
-            words.update(w.lower() for w in _lora_triggers(folder_paths.get_full_path("loras", name)))
+            words.update(w.lower() for w in _lora_triggers(folders.get_full_path("loras", name)))
     return {w for w in words if w}
 
 

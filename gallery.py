@@ -1,6 +1,6 @@
 # Images tab: every picture Kōbō saved under output/LoRA-Lab,
 # with favourites and the workspace each was made in.
-# Favourites, workspaces and image sets (named groups the user makes) live in one JSON file in ComfyUI's user folder;
+# Favourites, workspaces and image sets (named groups the user makes) live in one JSON file in Kōbō's user folder;
 # deleting removes the file from disk, from the sets, and from the character galleries and stories that showed it.
 import json
 import os
@@ -8,16 +8,16 @@ import re
 import threading
 import time
 
-import folder_paths
+from kobo_engine import paths as folders
 from PIL import Image
 
 from . import charlib, chatlib, imageinfo, mangalib, promptclean, storylib
 
-OUT = os.path.abspath(folder_paths.get_output_directory())
+OUT = os.path.abspath(folders.get_output_directory())
 ROOT = os.path.join(OUT, "LoRA-Lab")
 ROOTS = (ROOT,)
 EXPORT = os.path.join(OUT, "Patreon-export")   # outside LoRA-Lab, so the clean copies don't show up in the Images tab
-PATH = os.path.join(folder_paths.get_user_directory(), "default", "lora-lab-images.json")
+PATH = os.path.join(folders.get_user_directory(), "default", "lora-lab-images.json")
 EXTS = (".png", ".jpg", ".jpeg", ".webp")
 MODES = ("general", "adult", "story")
 
@@ -38,14 +38,22 @@ def _file(image):
     return path if inside and path.lower().endswith(EXTS) else None
 
 
-def _read():
+def _read(for_write=False):
     """{"images": {key: {fav, mode}}, "sets": [{id, name, mode, images: [key…]}]}"""
-    try:
-        with open(PATH, encoding="utf-8") as f:
-            data = json.load(f)
-    except (OSError, ValueError):
-        data = {}
-    return {"images": data.get("images", {}), "sets": data.get("sets", [])}
+    if os.path.exists(PATH):
+        try:
+            with open(PATH, encoding="utf-8") as f:
+                data = json.load(f)
+            images, sets = data.get("images", {}), data.get("sets", [])
+            if not (isinstance(images, dict) and all(isinstance(m, dict) for m in images.values())
+                    and isinstance(sets, list) and all(isinstance(x, dict) and "id" in x and "name" in x and isinstance(x.get("images"), list) for x in sets)):
+                raise ValueError("it doesn't look like Kōbō's list of favourites and sets")
+            return {"images": images, "sets": sets}
+        except (OSError, ValueError, AttributeError) as e:
+            # Reading can show nothing, but a save must not overwrite a file we couldn't read (e.g. a hand-edit typo).
+            if for_write:
+                raise ValueError(f"{os.path.basename(PATH)} can't be read ({e}); fix or delete it, nothing was changed") from e
+    return {"images": {}, "sets": []}
 
 
 def _write(data):
@@ -104,7 +112,7 @@ def mark(image, mode=None, fav=None):
         return None
     k = key(image)
     with _lock:
-        data = _read()
+        data = _read(for_write=True)
         meta = data["images"]
         m = meta.get(k, {})
         if mode in MODES:
@@ -120,6 +128,8 @@ def mark(image, mode=None, fav=None):
 
 
 def delete(images):
+    with _lock:
+        _read(for_write=True)   # an unreadable list stops here, before any picture is gone
     gone = []
     for image in images[:1000]:
         path = _file(image)
@@ -130,7 +140,7 @@ def delete(images):
         gone.append(key(image))
     if gone:
         with _lock:
-            data = _read()
+            data = _read(for_write=True)
             for k in gone:
                 data["images"].pop(k, None)
             for st in data["sets"]:
@@ -145,14 +155,14 @@ def delete(images):
 
 def list_sets():
     with _lock:
-        return _read()["sets"]
+        return _read(for_write=True)["sets"]   # an unreadable file is an error here, so the page can say why stars and sets are gone
 
 
 def save_set(set_id, name, mode):
     """Make a new set (no id) or rename one. Returns the set, or None for an unknown id."""
     name = " ".join(str(name or "").split())[:60] or "Untitled set"
     with _lock:
-        data = _read()
+        data = _read(for_write=True)
         if set_id:
             st = next((x for x in data["sets"] if x["id"] == set_id), None)
             if st is None:
@@ -168,7 +178,7 @@ def save_set(set_id, name, mode):
 def delete_set(set_id):
     """Forget the set; its pictures stay on disk."""
     with _lock:
-        data = _read()
+        data = _read(for_write=True)
         data["sets"] = [x for x in data["sets"] if x["id"] != set_id]
         _write(data)
 
@@ -176,7 +186,7 @@ def delete_set(set_id):
 def export_set(set_id):
     """Clean copies of a set's pictures in output/Patreon-export/<set name>/<set name>_01.png…, to share.
     Only the pixels are kept (as RGB, so no alpha-channel tricks): no prompt, workflow, model or LoRA names, and new
-    file names, since ComfyUI's can name the LoRA. Returns {folder, count}, or None for an unknown set."""
+    file names, since the originals can name the LoRA. Returns {folder, count}, or None for an unknown set."""
     ex = _export_target(set_id)
     if ex is None:
         return None
@@ -222,7 +232,7 @@ def _export_target(set_id):
     base = slug(st)
     # Two sets with the same cleaned name ("Raiden", "Raiden!") would share a folder and delete each other's export.
     if any(x["id"] != set_id and slug(x) == base for x in sets):
-        base = f"{base}_{re.sub(r'[^\w-]+', '', str(set_id))[:12]}"
+        base += "_" + re.sub(r"[^\w-]+", "", str(set_id))[:12]
     folder = os.path.join(EXPORT, base)
     os.makedirs(folder, exist_ok=True)
     files = [p for p in (_file({"filename": os.path.basename(k), "subfolder": os.path.dirname(k)}) for k in st["images"]) if p and os.path.isfile(p)]
@@ -233,7 +243,7 @@ def set_images(set_id, images, add=True):
     """Put pictures into a set (newest first) or take them out. Returns the set, or None for an unknown id."""
     keys = [key(im) for im in images[:1000] if _file(im)]
     with _lock:
-        data = _read()
+        data = _read(for_write=True)
         st = next((x for x in data["sets"] if x["id"] == set_id), None)
         if st is None:
             return None

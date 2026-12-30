@@ -1,6 +1,6 @@
 # Kōbō — User Guide
 
-Kōbō is an app that runs on top of your own **ComfyUI**. You write one prompt, pick some LoRAs, and Kōbō makes
+Kōbō is an app that draws on your own graphics card. You write one prompt, pick some LoRAs, and Kōbō makes
 one image per LoRA with the same seed, so you can compare them side by side. It also helps you write prompts, keep
 characters consistent, start from photos, and clean up images afterwards.
 
@@ -12,23 +12,27 @@ Everything runs on your own computer. Nothing is uploaded anywhere.
 
 **You need:**
 
-- **ComfyUI** (recent version), with Kōbō installed in its `custom_nodes` folder. See the README for install steps.
+- **Kōbō itself**, installed as the README describes.
 - **At least one model** for the kind of image you want (see [Model types](#4-model-types)). No drawing models or LoRAs
-  come with Kōbō: put your own in ComfyUI's model folders.
-- **LoRAs** (optional) in ComfyUI's `models/loras` folder.
+  come with Kōbō: put your own in `Kobo/models/checkpoints`. The `Kobo` folder is in your home folder.
+- **LoRAs** (optional) in `Kobo/models/loras`.
 
-**Models** (left side) downloads the models Kōbō's tools use: the AI writer and TIPO for Ollama, and the helpers (upscaler, background remover, pose sketch, face
-reference, PixAI tagger, Hunyuan3D). Tick what you want and press **⬇ Download**. ★ marks the recommended set, and
+**Not in Kōbō yet:** Klein and Z-Image, Anima with PyTorch (NVIDIA RTX cards, unless started with `--card RTX`, and Macs), DoRA / LoHa / LoKr LoRAs, textual inversions, the pose
+sketch, Image 2 and 3, two-people prompts, Extra detail, LoRA training, Image to 3D, Fix face, Upscale + redraw and
+Remove background. The app greys these out or hides them; this guide marks them *Not in Kōbō yet*.
+
+**Models** (left side) downloads the models Kōbō's tools use: the AI writer and TIPO for Ollama, and the helpers (upscaler, PixAI tagger,
+character likeness). Tick what you want and press **⬇ Download**. ★ marks the recommended set, and
 each model shows its size, the graphics memory it needs and its **license**. Some licenses don't allow selling the
-pictures, for example Anima's. Downloads run one at a time in the background and keep going if you close the
+pictures. Downloads run one at a time in the background and keep going if you close the
 window. **Stop** pauses them, and the next download carries on where it stopped. When they finish, the model lists
 update by themselves.
 
 **Open Kōbō:**
 
-- In any browser: `http://127.0.0.1:8188/kobo` (use your ComfyUI port if it isn't 8188 — Comfy Desktop often uses 8000).
+- In any browser: `http://127.0.0.1:8188/kobo` (it opens by itself when Kōbō starts).
 
-The dot at the top left turns **green** when Kōbō is connected to ComfyUI.
+The dot at the top left turns **green** when the page is connected.
 
 ---
 
@@ -38,8 +42,8 @@ Tabs are on the left, your picture is in the middle with the prompt docked under
 It starts in dark mode; the moon button at the bottom left switches to light.
 
 **Single and Contact sheet** (top of Image Generation) show your results two ways. **Single** shows one picture large
-with the rest of its batch beside it; use the arrows to move between batches, and click the picture for upscale, remove
-background, make 3D and image info. **Contact sheet** shows every picture, with columns by LoRA and rows by seed.
+with the rest of its batch beside it; use the arrows to move between batches, and click the picture for upscale and
+image info. **Contact sheet** shows every picture, with columns by LoRA and rows by seed.
 
 **Under the prompt:** **Write with AI** opens the idea box, **Tag library** opens the tags on the right (with TagFinder as
 its second tab), and **Reference**, **Pose**, **Sequence** and **Sentences** open those tools.
@@ -55,8 +59,8 @@ its second tab), and **Reference**, **Pose**, **Sequence** and **Sentences** ope
 | **Chat** | Chat with a character who learns from your chats and remembers it next time (see [Chat](#chat)). |
 | **Characters** | Create and edit characters (see [Characters](#9-characters)). |
 | **Images** | All your pictures in folders (⭐ Favourites, one per character, stories), with delete (see [The Images tab](#the-images-tab)). |
-| **Train LoRA** | Teach a model a character, outfit or style from your own images (see [Train a LoRA](#10-train-a-lora)). |
-| **Image to 3D** | Turn an image into a 3D model (see [Turn an image into a 3D model](#turn-an-image-into-a-3d-model)). |
+| **Train LoRA** | *Not in Kōbō yet.* Teach a model a character, outfit or style from your own images (see [Train a LoRA](#10-train-a-lora)). |
+| **Image to 3D** | *Not in Kōbō yet.* Turn an image into a 3D model (see [Turn an image into a 3D model](#turn-an-image-into-a-3d-model)). |
 | **Models, Devices, Restart, Guide** | At the bottom left. **Guide** opens this page. |
 | **General / Adult 18+ / Story** | Three separate workspaces (see [Workspaces](#12-workspaces-general-adult-18-and-story)). |
 | **History** (top of Image Generation) | Every image you've made, newest first, in a drawer on the right. Search by prompt, character or model; click one to open it. |
@@ -73,8 +77,8 @@ On a phone the tabs sit in a strip along the bottom, with the images and prompt 
 
 Click a section's title to fold it away. Kōbō remembers which sections you folded.
 
-**Status bar** (above the prompt) — the connection dot (green = ComfyUI is running), the queue, **↻ Restart** (restarts ComfyUI and reloads
-the page, so new models and Kōbō updates are picked up — only works when you started ComfyUI from the Kōbō app)
+**Status bar** (above the prompt) — the connection dot (green = Kōbō is running), the queue, **↻ Restart** (restarts Kōbō and reloads
+the page, so new models and updates are picked up)
 and the light/dark switch.
 
 **Shortcut chips** under the prompt box jump straight to the Tag library, Tag finder, Reference image, Character,
@@ -105,21 +109,44 @@ Pick the model type first; Kōbō sets good defaults for each.
 |---|---|---|---|
 | **Illustrious / Pony** (any SDXL checkpoint) | Anime and illustration; realistic photos with a photo-real SDXL checkpoint | Tags: `1girl, long hair, red dress` | ~20–60 s |
 | **SD 1.5** (any Stable Diffusion 1.5 checkpoint, e.g. NovelAI Anime V2) | Older anime and illustration models, SD1.5 LoRAs | Tags | ~15–40 s |
-| **Anima** | Anime | Tags | ~40–60 s |
-| **Klein** (FLUX.2 Klein 4B / 9B) | Photoreal images, editing photos, combining 2–3 reference images | Sentences: "A woman in a red dress on a balcony at night…" | ~60–120 s |
-| **Z-Image** (Z-Image Turbo) | Photoreal ads and posters, readable text in images | Sentences; put text to render in "quotes" | ~60–90 s |
+| **Anima** (needs stable-diffusion.cpp, see the README) | Anime | Tags, sentences, or both | ~40–60 s |
+| **Klein** (FLUX.2 Klein 4B / 9B; not yet) | Photoreal images, editing photos, combining 2–3 reference images | Sentences: "A woman in a red dress on a balcony at night…" | ~60–120 s |
+| **Z-Image** (Z-Image Turbo; not yet) | Photoreal ads and posters, readable text in images | Sentences; put text to render in "quotes" | ~60–90 s |
 
 - **Pony** checkpoints are detected automatically and get Pony's quality tags (`score_9, score_8_up, …`).
 - **SD 1.5 vs SDXL** checkpoints are told apart automatically (from the file itself), so each only shows up under its own model type. This needs `.safetensors` files.
 - **SD 1.5 sizes:** most SD1.5 models want **512 × 768** (or 768 × 512 / 512 × 512, at the bottom of the Size list). NovelAI Anime V2 is the exception and handles up to ~1 MP (832 × 1216 is fine).
 - Each model type has its own LoRAs. Kōbō reads each LoRA's built-in info and only lists the ones that fit.
-- If a model type says *"No … model found"*, its files aren't in ComfyUI's model folders yet.
+- **Anima** needs three files: the model in `diffusion_models`, its text encoder in `text_encoders` and its VAE in `vae`. The README has
+  the links. **Turbo** versions get 10 steps at CFG 1 by themselves, where the negative prompt does nothing; Base and Aesthetic get
+  30 steps at CFG 4. Weights have to be stronger than on SDXL, like `(chibi:2)`.
+- If a model type says *"No … model found"*, its files aren't in Kōbō's `models` folder yet.
 
 ### Settings per model
 
 Each model starts with its model type's defaults (see Settings). If you change steps, CFG, sampler or scheduler,
 the change is kept **for that model only** and the line says *your settings for this model*; **↺ Recommended** puts
 the recommended ones back. LoRA strengths are not changed per model.
+
+### Best, Balanced and Fast
+
+**Speed**, next to **Generate** and in the Model panel, sets how much work goes into a picture. Each model type remembers its own choice.
+
+| Speed | How it draws | Time | The picture |
+|---|---|---|---|
+| **Best** | Calculates every step. | Full | |
+| **Balanced** | The same steps, but about half of them are worked out from the others. | A bit over half | Nearly the same: the same scene for the same seed, as clear and detailed. Small things differ, such as a hand, the colour of a chair or an extra cup. |
+| **Fast** | 8 steps, with a *speed LoRA*. | About a seventh | Another one, with less detail and variety. The negative prompt does nothing. |
+
+- **Balanced** is a good way to try prompts and seeds. Draw the ones you like again on **Best**, or keep them as they are. It stays much
+  closer to Best than simply asking for fewer steps, which gives another scene.
+- Balanced needs at least 16 steps, and isn't offered with the samplers `heun`, `dpmpp_2s_ancestral` and `dpmpp_sde`, where it saves
+  little. On AMD, Intel and older NVIDIA cards it also needs a recent stable-diffusion.cpp.
+- **Fast** needs one small file per model type: 135 MB for SD 1.5, 394 MB for SDXL. Press **Fast** and Kōbō offers it. Files of your own
+  work too, when their name says so: `lcm` for SD 1.5 and SDXL, or `lightning` with its number of steps, like `lightning_4step`, for SDXL.
+  Kōbō keeps speed LoRAs out of the LoRA list, because they aren't a style to compare.
+- Fast keeps its own steps, CFG, sampler and scheduler. A CFG of 1.5 to 2 brings the negative prompt back, at twice the time.
+- **Anima** has Best and Balanced. Its fast version is the Turbo model, where there's nothing left to skip.
 
 ### Several models at once
 
@@ -178,14 +205,13 @@ LoRAs trained on child-related content are **blocked** and never load. The LoRA 
 - **Quality tags & negative prompt** (fold-out under the prompt) — filled in automatically for each model type. Press
   **↺** to reset them. You rarely need to change these.
 - **Negative** (box under the prompt) — what you don't want in the picture. It's the same text as the negative prompt in Settings, kept per model type; **↺** puts the model's default back.
-- **Extra detail** (Settings, needs the Detail Daemon nodes) — Light, Medium or Strong adds finer detail (hair
+- **Extra detail** (Settings) — *Not in Kōbō yet.* Light, Medium or Strong adds finer detail (hair
   strands, fabric, background) at no extra time. Strong can look busy. Not for Klein.
-- **Two people: keep their looks apart** (Settings, needs the Prompt Control nodes; Illustrious / Pony, SD 1.5 and
-  Anima) — fill in **Person on the left** and **Person on the right** and put the scene and the people count
+- **Two people: keep their looks apart** (Settings; Illustrious / Pony, SD 1.5 and
+  Anima) — *Not in Kōbō yet.* Fill in **Person on the left** and **Person on the right** and put the scene and the people count
   (`1girl, 1boy`) in the prompt: each person's tags only act on their half of the picture, so hair, eyes and clothes
   don't swap or mix. With it ticked, stories, manga panels and game art with your character and one co-star split
-  the two by themselves. On Illustrious / Pony a picture takes about twice as long with it (ComfyUI loads the model
-  a slower way for it). Anima support is experimental in Prompt Control, and it's off with Keep face on Anima.
+  the two by themselves.
 - 🔒 Safety terms are always added to the negative prompt; you can't remove them.
 - **portrait / landscape** — type either word in the prompt or the idea line ("1girl, beach, landscape", "a knight
   by a campfire in portrait mode") and the image is made in that shape: the size flips to the matching one (832 × 1216
@@ -202,11 +228,12 @@ current model, LoRAs and settings. "Write me a prompt…" only writes the prompt
 said, so "more" and "same but…" work. It takes a few seconds to answer, plus the usual time to write the prompt.
 
 **Named characters.** Characters from anime and games ("Frieren", "Raiden Shogun", "Yor Forger") get their real
-Danbooru tag in the prompt. **Genshin Impact** is fully known (every playable character up to 7.2, plus Paimon, in
-`genshin.json`): nicknames work (Ayaka, Kazuha, Childe), lowercase works, and when one Genshin character is in the
-picture their hair, eyes and features are added — plus their usual outfit unless you describe other clothes. The people
-count follows who they are (Childe and Zhongli = 2boys). Characters on the game's child body model (Klee, Nahida, Qiqi,
-Sayu…) are only drawn in the General workspace, in safe pictures.
+Danbooru tag in the prompt. **Genshin Impact** is fully known when `genshin.json` is in Kōbō's folder (every playable
+character up to 7.2, plus Paimon; the file isn't in this repo): nicknames work (Ayaka, Kazuha, Childe), lowercase
+works, and when one Genshin character is in the picture their hair, eyes and features are added — plus their usual
+outfit unless you describe other clothes. The people count follows who they are (Childe and Zhongli = 2boys).
+Characters on the game's child body model (Klee, Nahida, Qiqi, Sayu…) are only drawn in the General workspace, in safe
+pictures. That rule works without `genshin.json` too.
 
 ### The AI prompt writer (optional)
 
@@ -245,7 +272,7 @@ highlighted.
     Nothing is saved until you press **Add … tags to the library**. In the preview, click a tag to leave it out — or
     select a category at the top first, then click tags to move them there.
 
-The tag library is saved on the computer running ComfyUI, so every device that opens Kōbō shares it.
+The tag library is saved on the computer running Kōbō, so every device that opens Kōbō shares it.
 
 ### TagFinder
 
@@ -303,8 +330,7 @@ As soon as you add Image 1, Kōbō reads it and writes ready-made prompts for ea
 - **Artist style** — PixAI's guesses at whose style the picture is in (up to 8, with a confidence score). Click one to add it to the prompts, click again to take it out; Anima gets it as `@name`, the other model types as the plain name, Klein not at all. PixAI knows about 4,900 well-known Danbooru artists, so treat it as a hint: unknown artists, mixed styles and LoRA styles usually give low scores or nothing. The Kōbō tagger includes PixAI; under Advanced, keep PixAI ticked (WD has no artist tags).
 - **Text in the picture** — any writing the picture contains (signs, speech bubbles, captions, watermarks), read by a small OCR model on the CPU (about half a second). It reads English, Japanese, Chinese and most European languages; very stylised lettering may come out wrong. Only shown when there is text. Press **Copy** to copy it.
 - **Klein / Z-Image** — press **Describe**: JoyCaption looks at the picture itself (colours, light, framing) and writes sentences, using the tags as hints for names (about half a minute). Without JoyCaption, the AI prompt writer turns the tags into sentences instead.
-- **Negative prompt on Turbo (Anima)** — NAG, from the ComfyUI-Anima-NAG pack. The Turbo presets run at CFG 1, where the negative prompt is ignored; NAG brings it back. It is only applied at CFG 1.5 or lower and is on by default.
-- **Spectrum (Anima)** — the ComfyUI-Spectrum-KSampler pack. It predicts most steps instead of running the full model on each, so it is faster, at a small cost in detail. It replaces **Speed up (TeaCache)** while it is on. Off by default; compare a picture before you keep it.
+- **Negative prompt on Turbo (Anima)** — *Not in Kōbō yet.* The Turbo presets run at CFG 1, where the negative prompt is ignored; NAG brings it back. It is only applied at CFG 1.5 or lower and is on by default.
 - **Anima** — gets its sentences automatically: right after the tags appear, JoyCaption writes 3–4 sentences about the picture and each one goes in among the tags it is about: the opening sentence after the count and character tags, a sentence about her hair after the look tags, the outfit after the clothing tags, and so on (the button says "Looking…" meanwhile). Type something in **Focus on…** and press **Describe again** to redo them.
 
 The WD tagger downloads (about 1.3 GB, once) the first time it's needed: when you tick it, or when PixAI and Haruka aren't installed. LoRA training reads your images with the Kōbō tagger (PixAI is unloaded before training starts, so it doesn't take GPU memory from it); the child-safety check uses whichever model is strictest. Reading the same picture again is instant, because Kōbō remembers the last 16 results.
@@ -323,6 +349,8 @@ Tick **Use the reference images when generating**.
 
 ### Two or three images
 
+*Not in Kōbō yet.* One reference image works.
+
 Under Image 1 you'll find **Image 2** (and **Image 3** with Klein).
 
 **Klein** combines all the images (best for try-on and mixing a person with clothes or a scene):
@@ -330,15 +358,13 @@ Under Image 1 you'll find **Image 2** (and **Image 3** with Klein).
 - Adding Image 2 while on Klein switches the references on automatically.
 - The summary under Generate shows "· 2 reference images" when both will be used.
 
-**Illustrious / Pony** (any SDXL checkpoint) use Image 2 as a **"look like this" reference** through IP-Adapter
-(optional: needs the ComfyUI_IPAdapter_plus node pack and its models — see the README):
+**Illustrious / Pony** (any SDXL checkpoint) use Image 2 as a **"look like this" reference** through IP-Adapter:
 
 - **Image 2 copies** — *Look & style* (clothes, colours, mood) or *Face* (keeps a character's face).
 - **Strength** — 0.4–0.5 mixes the reference with your prompt; higher copies it more closely.
 - It's slower than a normal image, especially on 6 GB GPUs.
 
-**Anima** uses Image 2 through **SnapRef**: it draws the character in Image 2 in your scene (needs the Anima Ref Adapter
-node and a `snapref_*.safetensors` in `models/loras`; Image 1 stays optional, as the starting picture):
+**Anima** uses Image 2 through **SnapRef**: it draws the character in Image 2 in your scene (needs a `snapref_*.safetensors` in `models/loras`; Image 1 stays optional, as the starting picture):
 
 - **Image 2 copies** — *Character & art style*, or *Character only* (style from the model and prompt).
 - **Strength** — 1 is what SnapRef was trained on.
@@ -348,6 +374,8 @@ node and a `snapref_*.safetensors` in `models/loras`; Image 1 stays optional, as
 **Switch to Klein** button.
 
 ### Pose & expression sketch
+
+*Not in Kōbō yet.*
 
 Below Reference images in the **Character** tab. Drop a sketch, storyboard frame or stick figure; the character takes
 its pose and expression. Tick **Use the sketch when generating**.
@@ -365,7 +393,7 @@ What each model type needs:
 
 | Model type | Needs |
 |---|---|
-| Illustrious / Pony | A ControlNet model in `models/controlnet` (restart ComfyUI after adding one). *Only the pose* also needs `sdpose_wholebody_fp16` in `models/checkpoints` and an openpose ControlNet (`noob-sdxl-controlnet-openpose`, or the Union one). |
+| Illustrious / Pony | A ControlNet model in `models/controlnet` (restart Kōbō after adding one). *Only the pose* also needs `sdpose_wholebody_fp16` in `models/checkpoints` and an openpose ControlNet (`noob-sdxl-controlnet-openpose`, or the Union one). |
 | Anima | An Anima LLLite model (for example `anima-lllite-any-test-like-v2`) in `models/model_patches`. Line art and rough sketches only. |
 | Klein | Nothing — it reads the sketch as an extra reference image. Line art and rough sketches only. |
 | SD 1.5, Z-Image | Can't follow a sketch. |
@@ -382,7 +410,7 @@ If a Reference image is also on, the picture starts from it; turn it off if the 
 2. Model type **Klein**, model **Klein 9B**. Tick the try-off LoRA — its "TRYOFF…" text is filled in for you.
 3. Drop a photo of someone wearing the outfit on **Image 1**, tick **Use the reference images**, Klein mode **Reference edit**.
 4. Prompt: name the garment, e.g. `the red satin evening dress`. Generate.
-5. In the viewer, press **Remove background** for a transparent PNG.
+5. In the viewer, press **Remove background** for a transparent PNG (not in Kōbō yet).
 
 ### Virtual try-on (person + top + bottom)
 
@@ -451,7 +479,7 @@ what to use:
   - **Illustrious / Pony** — through IP-Adapter (needs the IP-Adapter node pack with `ip-adapter-plus-face_sdxl_vit-h`
     and a ViT-H CLIP vision model). **Face strength** 0.5 is a good start; higher copies more closely but can wash out colours.
   - **Klein** — reads the reference image directly.
-  - **Anima** — draws the character beside the reference image and keeps only the new picture, so each image takes about
+  - **Anima** — *Not in Kōbō yet.* Draws the character beside the reference image and keeps only the new picture, so each image takes about
     twice as long. Paused while a Reference image or pose sketch is in use.
   - **SD 1.5 and Z-Image** can't copy a face; only the character's tags are used.
 
@@ -501,8 +529,9 @@ Characters belong to the workspace you create them in.
 
 ## 10. Train a LoRA
 
-The **Train LoRA** tab teaches a model a character, an outfit or an art style from 15–40 of your own images, using
-ComfyUI's built-in training nodes.
+*Not in Kōbō yet.*
+
+The **Train LoRA** tab teaches a model a character, an outfit or an art style from 15–40 of your own images.
 
 1. Type a name under **New dataset name** and press **+ New**.
 2. Set a **Trigger word** — a made-up word that will stand for what you're teaching, e.g. `mychar_v1`. It starts every caption.
@@ -541,13 +570,13 @@ steps, seed and character.
 
 - **← / →** keys move between images; **Esc** closes.
 - **Open full size** and **Download**.
-- **Fix face** — redraws the largest face at full size with the picture's own model, LoRAs and prompt, then blends it back in, about a minute. Use it when a face in a full-body picture comes out soft or uneven. Press it again on the result for another try. Needs the SDPose model, and doesn't work on Klein pictures. Saved in `output/LoRA-Lab/fixed`.
+- **Fix face** — *Not in Kōbō yet.* It redraws the largest face at full size with the picture's own model, LoRAs and prompt, then blends it back in, about a minute. Use it when a face in a full-body picture comes out soft or uneven. Press it again on the result for another try. Needs the SDPose model, and doesn't work on Klein pictures. Saved in `output/LoRA-Lab/fixed`.
 - **⤢ Upscale 4×** — needs an upscale model in `models/upscale_models`.
-- **Upscale + redraw** (needs the Ultimate SD Upscale nodes) — makes the picture 2× bigger, then redraws it in 1024 px
+- **Upscale + redraw** — *Not in Kōbō yet.* It makes the picture 2× bigger, then redraws it in 1024 px
   tiles with the picture's own model, LoRAs and prompt, so it gets real new detail instead of a smoothed blow-up. A few
   minutes. Works on pictures made here (not Klein). Saved in `output/LoRA-Lab/upscaled` as `redrawn_…`.
-- **Remove background** — transparent PNG; needs a model in `models/background_removal`.
-- **Make 3D** — sends the image to the **Image to 3D** tab.
+- **Remove background** — *Not in Kōbō yet.* It saves a transparent PNG; needs a model in `models/background_removal`.
+- **Make 3D** — *Not in Kōbō yet.* It sends the image to the **Image to 3D** tab.
 
 Upscaled and cut-out images appear right after the original in the viewer and are saved in
 `output/LoRA-Lab/upscaled` and `output/LoRA-Lab/cutouts`. Images of a character are saved in
@@ -555,7 +584,7 @@ Upscaled and cut-out images appear right after the original in the viewer and ar
 
 **Favourite:** hover over any image (in the results, the viewer or the Images tab) and press **☆** in its top-right
 corner. It turns into a gold **★** and the image appears in **⭐ Favourites** in the Images tab. Press it again to
-remove it. Favourites are saved on the ComfyUI PC, so they show on every device.
+remove it. Favourites are saved on the PC that runs Kōbō, so they show on every device.
 
 **⤢ Upscale all** (in the ⭐ Favourites folder) upscales every favourite 4× with Real-ESRGAN, one after another,
 and skips favourites that already have an upscaled copy. Saved in `output/LoRA-Lab/upscaled`.
@@ -603,7 +632,7 @@ Read it once before posting.
 The **Image Info** tab reads what the app that made a picture left inside the file. Drop the picture on it (or click to
 choose one), or open any result in the viewer and press **Info**. It shows:
 
-- **Made with:** the app (ComfyUI / Kōbō, AUTOMATIC1111, Forge, Civitai, NovelAI, Fooocus, InvokeAI, SwarmUI,
+- **Made with:** the app (Kōbō, ComfyUI, AUTOMATIC1111, Forge, Civitai, NovelAI, Fooocus, InvokeAI, SwarmUI,
   Midjourney, or ChatGPT / Firefly / Gemini from their Content Credentials). It also shows any editor that saved it again
   afterwards, such as Photoshop.
 - **Model and LoRAs** with their strengths, each marked **✓ you have it** or **not installed**.
@@ -624,7 +653,9 @@ picture). **Use as prompt** then loads those tags.
 
 ### Turn an image into a 3D model
 
-The **Image to 3D** tab turns one image into a coloured 3D model (`.glb`) using ComfyUI's built-in **Hunyuan3D** nodes.
+*Not in Kōbō yet.*
+
+The **Image to 3D** tab turns one image into a coloured 3D model (`.glb`) with **Hunyuan3D**.
 
 1. Drop, paste or click to choose an image, or press **Make 3D** on any result in the viewer.
 2. Optional: add **Back and sides** pictures (left side, back, right side). Drop your own into the three slots, or
@@ -720,7 +751,7 @@ uses the characters of both other workspaces.
   lying and wide scenes start as landscape).
 - **Read** shows the story full screen, one scene per page with its narration (← → keys). **⬇ Download** saves
   the picked images in story order as `001.png, 002.png, …` in one .zip.
-- Stories are saved on the ComfyUI PC (`user/default/lora-lab-stories`), so they open on every device; images are
+- Stories are saved on the PC that runs Kōbō (`user/default/lora-lab-stories`), so they open on every device; images are
   saved under `output/LoRA-Lab/stories/<title>/` and don't go into the character's gallery.
 
 ### Game Story
@@ -747,7 +778,7 @@ the story (**Game art**) and builds it into an RPG Maker MV or MZ project (**RPG
 - **Copy all** and **⬇ Download** give you the whole story as one Markdown (`.md`) text file, which opens in any
   text editor.
 - Games made in the General workspace are kept safe for work and are the only ones General lists; Adult 18+ and Story
-  list all of them. They are saved on the ComfyUI PC (`user/default/lora-lab-games`), so they open on every device.
+  list all of them. They are saved on the PC that runs Kōbō (`user/default/lora-lab-games`), so they open on every device.
 
 #### 🎨 Game art
 
@@ -770,7 +801,7 @@ settings selected on the right:
 
 #### 🎮 RPG Maker
 
-At the bottom of the game (or **RPG Maker** at the top). Needs RPG Maker **MV** or **MZ** on the ComfyUI PC
+At the bottom of the game (or **RPG Maker** at the top). Needs RPG Maker **MV** or **MZ** on the PC that runs Kōbō
 (e.g. from Steam).
 
 - **Linking a project:** Kōbō finds RPG Maker and its projects by itself (Documents\Games, the other usual folders,
@@ -814,7 +845,7 @@ The **Novel** tab (left side, every workspace) writes a novel: text only.
   writes a chapter again; **＋ Add chapter** adds one to the plan and 🗑 removes an empty one. **↻ Rewrite plan** makes
   a new plan and chapter list, only while no chapter is written yet.
 - **Copy all** and **⬇ Download** give you the novel (the chapters, without the plan) as one Markdown (`.md`) text
-  file. Novels are saved on the ComfyUI PC (`user/default/lora-lab-novels`); General lists only its own, safe-for-work
+  file. Novels are saved on the PC that runs Kōbō (`user/default/lora-lab-novels`); General lists only its own, safe-for-work
   novels.
 
 ### Manga
@@ -854,7 +885,7 @@ Each page shows a preview on the left and its panels on the right. Everything ca
 
 **▶ Continue** picks up whatever is missing (pages, prompts, pictures), and **⏹ Stop** stops the writer and the
 panels still waiting. **⬇ PDF** saves the whole manga as one PDF; **⬇ CBZ** is the format comic reader apps open (it's a
-zip of PNG pages). Manga are saved on the ComfyUI PC (`user/default/lora-lab-manga`) and their panels in
+zip of PNG pages). Manga are saved on the PC that runs Kōbō (`user/default/lora-lab-manga`) and their panels in
 `output/LoRA-Lab/manga/<title>`. The General workspace lists only its own manga, which are written and drawn safe for
 work.
 
@@ -892,7 +923,7 @@ this PC) plays them.
   clothes guesses are dropped when look tags are used. Without TIPOv2 the writer alone writes the prompt.
 - Very long chats: only the newest messages fit into the AI's context, so the older part of a chat is remembered
   through the notes. On top of that, each reply looks through the older messages and your other chats with them for
-  the moments that share the most words with your last message, and the character gets those back to remember. Chats are saved on the ComfyUI PC (`user/default/lora-lab-chat`); General lists only its own,
+  the moments that share the most words with your last message, and the character gets those back to remember. Chats are saved on the PC that runs Kōbō (`user/default/lora-lab-chat`); General lists only its own,
   safe-for-work characters.
 
 ---
@@ -906,10 +937,10 @@ In the right panel's **Settings** tab:
 - **Seed** — the same seed with the same settings gives the same image. **🎲** picks a new one;
   **New random seed every time** does that automatically.
 - **Sampling** (always shown, with a slider and a number box each):
-  - **Sampling steps** — more steps can add detail but take longer. Defaults: SDXL 28, SD 1.5 28, Anima 30, Klein 4, Z-Image 10.
+  - **Sampling steps** — more steps can add detail but take longer. Defaults: SDXL 28, SD 1.5 28, Anima 30 (Turbo 10), Klein 4, Z-Image 10.
     Many models have their own recommended steps, CFG, sampler and scheduler (see *Recommended settings per model*);
     what you change here is kept for the selected model only.
-  - **CFG Scale** — how strictly the prompt is followed. Defaults: SDXL 6, SD 1.5 7, Anima 4, Klein 1.5, Z-Image 1.5.
+  - **CFG Scale** — how strictly the prompt is followed. Defaults: SDXL 6, SD 1.5 7, Anima 4 (Turbo 1), Klein 1.5, Z-Image 1.5.
   - **Sampler / Scheduler**.
 - **Show model files** — reveals the VAE, text encoder and clip skip (SDXL) in the Model tab.
 
@@ -917,7 +948,7 @@ In the right panel's **Settings** tab:
 
 ## 14. Using Kōbō from your phone or another PC
 
-Kōbō is a web page served by ComfyUI. If ComfyUI is started with `--listen`,
+Start Kōbō with `kobo_app.py --listen 0.0.0.0`, and
 another device on the **same network** can open
 `http://<your PC's address>:8188/kobo`.
 
@@ -927,17 +958,19 @@ another device on the **same network** can open
   and Download still give the full image), and the page and tag list are sent compressed. On narrow screens the tab
   icons scroll sideways.
 - Page won't load on the phone? In **Windows Security → Firewall & network protection → Allow an app through firewall**,
-  tick **Private** for Python (ComfyUI), and check that your Wi-Fi is set to a **Private** network in Windows.
-- **ComfyUI has no password.** Only do this on a network you trust, and never open ComfyUI to the internet.
-  To use it away from home, use a private network tool such as Tailscale.
+  tick **Private** for Python, and check that your Wi-Fi is set to a **Private** network in Windows.
+- **Kōbō has no password.** Only do this on a network you trust, and never open Kōbō to the internet.
+  To use it away from home, use a private network tool such as Tailscale, and add the PC's name there with `--name`.
 - Each browser keeps its own layout and workspace; the tag library, characters and images are shared.
+- Some things only work in a browser on the PC that runs Kōbō itself, at `127.0.0.1` or `localhost`: choosing the Workflow
+  folder, the RPG Maker settings and **Open in RPG Maker**.
 
 ---
 
 ## 15. Speed and memory tips
 
 - First runs are slower while models load; later runs reuse them.
-- Out of memory? Use a smaller size, fewer images per LoRA, GGUF or fp8 model files, or start ComfyUI with `--lowvram`.
+- Out of memory? Use a smaller size, or fewer LoRAs at once. On a small card Kōbō moves the model through it in pieces by itself.
 - **Free VRAM** before switching to a very different model type, or before using the AI prompt writer.
 - Close other GPU-heavy programs (games, video editors) while generating.
 
@@ -947,25 +980,27 @@ another device on the **same network** can open
 
 | Problem | Fix |
 |---|---|
-| The dot stays red / "Disconnected" | ComfyUI isn't running, or you opened the wrong port. |
-| "… isn't loaded — restart ComfyUI once" | You updated Kōbō; press **↻ Restart** (or restart ComfyUI) so the new version loads. |
+| The dot stays red / "Disconnected" | Kōbō isn't running, or you opened the wrong port. |
+| "… isn't loaded — restart Kōbō once" | You updated Kōbō; press **↻ Restart** so the new version loads. |
 | "No … model found" | Put the model files in the right `models/` folder (see the README) and press **↻**. |
 | A LoRA is missing | It may be for another model type, sorted into the other workspace, or blocked. Press **↻** after adding files. |
 | Tagging says it's downloading | The image tagger downloads once (about 1.3 GB). Try again in a few minutes. |
 | Prompt writer errors | Install Ollama, pull a chat model, and keep Ollama running. |
 | Black or broken images | Try another seed or model file. For SDXL, try a different VAE under advanced settings (for example `sdxl_vae`). |
-| Errors in red on an image | Hover to read the full message; the ComfyUI console has details. |
+| Errors in red on an image | Hover to read the full message; the window Kōbō was started in has details. |
 
 ---
 
 ## 17. Good to know
 
-- **Who owns the images?** Check each model's license — some forbid commercial use (for example Klein 9B, Anima and NovelAI Anime V2).
+- **Who owns the images?** Check each model's license — some forbid commercial use (for example Klein 9B and NovelAI Anime V2). Anima's lets you sell pictures, but not use the model in a paid product or service.
   In many countries, images made entirely by AI may not be protected by copyright.
-- **Your data** stays on your computer: tag library, characters and LoRA settings in `ComfyUI/user/default/`, images in
-  `ComfyUI/output/LoRA-Lab/`.
+- **Your data** stays on your computer: tag library, characters and LoRA settings in `Kobo/user/default/`, images in
+  `Kobo/output/LoRA-Lab/`.
 - **Safety rules** (always on): child-related terms are always in the negative prompt and are removed from tags,
-  characters and prompts; LoRAs trained on child-related content are blocked; adult content stays in the Adult workspace.
+  characters and prompts (a message says which); LoRAs trained on child-related content are blocked; adult content stays
+  in the Adult workspace. FLUX.2 Klein and Z-Image read whole sentences, so there a prompt with a child-related word isn't
+  drawn at all. The Adult and Story workspaces also leave out teenagers (teen, schoolgirl, …).
 
 ### Keyboard shortcuts
 

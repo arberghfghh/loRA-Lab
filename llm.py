@@ -117,6 +117,11 @@ def rule34_tags():
 # nicknames, the hair/eyes/features and default outfit most of their solo pictures share, and child = the game's child
 # body model (Klee, Nahida, Qiqi…), who never go into explicit prompts.
 GENSHIN_JSON = os.path.join(os.path.dirname(os.path.abspath(__file__)), "genshin.json")
+# Those characters also stand here (name -> nicknames; genshin-db 5.2.18's BODY_LOLI, plus Paimon), so they are refused
+# with a missing or outdated genshin.json too. web/app.js CHILD_CHARS has the same names.
+CHILD_CHARACTERS = {"Aino": [], "Diona": [], "Dori": [], "Iansan": [], "Kachina": [], "Klee": [],
+                    "Nahida": ["kusanali", "lesser lord kusanali"], "Paimon": [], "Prune": [], "Qiqi": [], "Sayu": [],
+                    "Sigewinne": [], "Yaoyao": []}
 _genshin = None
 
 
@@ -124,11 +129,17 @@ def genshin():
     """Danbooru tag -> Genshin character entry."""
     global _genshin
     if _genshin is None:
+        roster = {f"{name.lower()} (genshin impact)": {"tag": f"{name.lower()} (genshin impact)", "name": name, "aliases": aliases,
+                                                       "gender": "female", "child": True, "looks": [], "outfit": []}
+                  for name, aliases in CHILD_CHARACTERS.items()}
         try:
             with open(GENSHIN_JSON, encoding="utf-8") as f:
-                _genshin = {e["tag"]: e for e in json.load(f)}
+                for e in json.load(f):
+                    roster[e["tag"]] = dict(e, child=True) if e["tag"] in roster else e
         except FileNotFoundError:
-            _genshin = {}
+            logging.warning("[Kobo] genshin.json is missing: only the child characters are known (and kept out of adult prompts), "
+                            "not the other characters' looks and outfits")
+        _genshin = roster
     return _genshin
 
 
@@ -249,7 +260,7 @@ async def write_prompt(idea, target, model=DEFAULT_MODEL, free_vram=None, sfw=Fa
         raise ValueError(f"Unknown target {target!r}")
     if free_vram:
         free_vram()
-        await asyncio.sleep(3)  # let ComfyUI's worker release VRAM before Ollama sizes its GPU layers
+        await asyncio.sleep(3)  # let the drawing engine release VRAM before Ollama sizes its GPU layers
     nude, rule34 = nude and not sfw, rule34 and not sfw
     context = _character_context(character, new_look, nude)
     if target in TAG_TARGETS:
@@ -416,7 +427,7 @@ async def _ask(system, user, model, num_predict, num_ctx=8192, temperature=0.4, 
             except RuntimeError as e:
                 if "memory" not in str(e).lower():
                     raise
-                # Not enough VRAM next to ComfyUI: run on CPU only.
+                # Not enough VRAM next to the drawing model: run on CPU only.
                 text = await _chat(session, model, messages, dict(options, num_gpu=0), fmt)
     except aiohttp.ClientConnectorError:
         raise RuntimeError("Can't reach Ollama. The prompt writer is optional: install Ollama from ollama.com, "
@@ -1525,7 +1536,7 @@ async def chat_reply(ch, own, history, model=DEFAULT_MODEL, free_vram=None, sfw=
                     if r.status != 200:
                         error = ((await r.json(content_type=None)) or {}).get("error") or f"Ollama returned HTTP {r.status}"
                         if attempt == 0 and "memory" in str(error).lower():
-                            payload["options"] = dict(options, num_gpu=0)   # not enough VRAM next to ComfyUI: CPU only
+                            payload["options"] = dict(options, num_gpu=0)   # not enough VRAM next to the drawing model: CPU only
                             continue
                         raise RuntimeError(error)
                     head = ""   # the writer sometimes starts with "Name:"; hold the first few characters back to strip it
@@ -1554,7 +1565,7 @@ async def chat_reply(ch, own, history, model=DEFAULT_MODEL, free_vram=None, sfw=
 
 
 async def unload_models():
-    """Take every Ollama model off the GPU (before ComfyUI draws), so the pictures don't share it with a text model."""
+    """Take every Ollama model off the GPU (before Kōbō draws), so the pictures don't share it with a text model."""
     async with aiohttp.ClientSession(timeout=aiohttp.ClientTimeout(total=20)) as session:
         async with session.get(OLLAMA_URL + "/api/ps") as r:
             names = [m["name"] for m in (await r.json(content_type=None)).get("models", [])]
@@ -1565,8 +1576,8 @@ async def unload_models():
 
 
 def unload_gpu_models_soon(wait=3.0):
-    """For ComfyUI's on-prompt hook (sync code): take Ollama models that sit on the GPU off it before a picture is drawn.
-    Runs in a thread and waits at most `wait` seconds, so a busy Ollama never stalls ComfyUI's server."""
+    """For the server's on-prompt hook (sync code): take Ollama models that sit on the GPU off it before a picture is drawn.
+    Runs in a thread and waits at most `wait` seconds, so a busy Ollama never stalls the server."""
     import urllib.request
 
     def run():

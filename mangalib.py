@@ -1,6 +1,6 @@
 # Manga: black-and-white pages of panels with speech bubbles. The writer plans the story (who is in it, one line per
 # page), then writes each page as panels (shot, picture, narration, dialogue); the page draws every panel and letters it.
-# One JSON file per manga in ComfyUI's user folder. Panel pictures only change through add_image / drop_image (and the
+# One JSON file per manga in Kōbō's user folder. Panel pictures only change through add_image / drop_image (and the
 # Images tab), so a page save from an older window can't lose them.
 import json
 import os
@@ -9,9 +9,9 @@ import threading
 import time
 import uuid
 
-import folder_paths
+from kobo_engine import paths as folders
 
-DIR = os.path.join(folder_paths.get_user_directory(), "default", "lora-lab-manga")
+DIR = os.path.join(folders.get_user_directory(), "default", "lora-lab-manga")
 KINDS = ("speech", "thought", "shout", "whisper")
 MAX_PAGES, MAX_PANELS = 40, 6
 

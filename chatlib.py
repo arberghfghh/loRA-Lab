@@ -1,4 +1,4 @@
-# Character chat: characters you talk to, each with any number of chats. One JSON file per character in ComfyUI's
+# Character chat: characters you talk to, each with any number of chats. One JSON file per character in Kōbō's
 # user folder, shared by every Kōbō window and device. The page edits only the character sheet (save()); messages
 # are added by the server as they are sent and written (add_message()), and "learned" is the memory the writer builds
 # from the chats (llm.learn_from_chat), which every new chat with the character starts from.
@@ -9,9 +9,9 @@ import threading
 import time
 import uuid
 
-import folder_paths
+from kobo_engine import paths as folders
 
-DIR = os.path.join(folder_paths.get_user_directory(), "default", "lora-lab-chat")
+DIR = os.path.join(folders.get_user_directory(), "default", "lora-lab-chat")
 MAX_CHATS, MAX_MESSAGES = 60, 600
 
 _lock = threading.Lock()

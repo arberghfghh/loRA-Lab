@@ -5,7 +5,7 @@ import logging
 import os
 import struct
 
-import folder_paths
+from kobo_engine import paths as folders
 
 _cache = {}   # path -> (mtime, size, family)
 
@@ -27,8 +27,8 @@ def _family(path):
 
 def families():
     out = {}
-    for name in folder_paths.get_filename_list("checkpoints"):
-        path = folder_paths.get_full_path("checkpoints", name)
+    for name in folders.get_filename_list("checkpoints"):
+        path = folders.get_full_path("checkpoints", name)
         if not path:
             continue
         try:

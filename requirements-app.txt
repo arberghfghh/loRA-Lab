@@ -1,0 +1,16 @@
+# What Kōbō needs (kobo_app.py), Python 3.11 or newer. On Windows with an NVIDIA RTX card install PyTorch first, as pytorch.org shows for
+# your card; the plain "torch" from here draws on the processor there. Other cards: README.md, "AMD, Intel and older NVIDIA cards".
+torch>=2.4
+diffusers>=0.44,<0.46
+transformers>=5.6,<6
+peft>=0.17
+accelerate>=1.0
+safetensors>=0.4
+spandrel>=0.4
+scipy>=1.11
+aiohttp>=3.9
+onnxruntime>=1.17   # the image taggers
+segno>=1.5          # the QR code under Devices
+psutil>=5           # sees whether RPG Maker is open
+pillow>=10
+numpy>=1.26

@@ -154,7 +154,7 @@ def parse_a1111(text, info):
         s.setdefault(k.lower(), v[:160])
 
 
-# ---------- ComfyUI (Kōbō draws through ComfyUI too) ----------
+# ---------- ComfyUI (Kōbō's own pictures use the same format) ----------
 def _resolve_text(graph, ref, seen, depth=0):
     """A text input is either a string or a link to the node that makes it (primitive, concatenate, wildcard...)."""
     if isinstance(ref, str):
@@ -201,11 +201,13 @@ def parse_comfy_prompt(graph, info):
     info["graph"] = graph   # Fix face redraws with the picture's own model, LoRAs and prompts
     _add(info["software"], "ComfyUI")
     if any("LoRA-Lab" in str((n.get("inputs") or {}).get("filename_prefix", "")) for n in graph.values()):
-        info["software"][-1] = "Kōbō (ComfyUI)"
+        info["software"][-1] = "Kōbō"
     s, a = info["settings"], info["apply"]
     pos, neg = [], []
     for nid, node in graph.items():
         ct, ins = node.get("class_type", ""), node.get("inputs") or {}
+        if ct == "GuessSteps":   # Kōbō worked out about half of the steps from the others
+            s["speed"], a["speed"] = "Balanced", "balanced"
         for k, v in ins.items():
             if isinstance(v, dict) and v.get("lora") and v.get("on", True):   # rgthree Power Lora Loader rows
                 _add(info["loras"], {"name": v["lora"], "strength": _num(v.get("strength", 1))})
@@ -451,6 +453,8 @@ def analyze(data):
             if isinstance(g, dict) and all(isinstance(n, dict) for n in g.values()):
                 parse_comfy_prompt(g, info)
                 info["raw"]["comfy_prompt"] = g
+                if meta.get("kobo"):   # drawn by Kōbō itself (engine/nodes.py)
+                    info["software"][-1] = "Kōbō"
                 found = True
         except ValueError:
             pass

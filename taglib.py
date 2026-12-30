@@ -1,14 +1,14 @@
-# Shared tag library: one JSON file in ComfyUI's user folder, used by every Kōbō window and device.
+# Shared tag library: one JSON file in Kōbō's user folder, used by every Kōbō window and device.
 import json
 import os
 import re
 import threading
 
-import folder_paths
+from kobo_engine import paths as folders
 
 from .llm import BLOCKED_TAGS
 
-PATH = os.path.join(folder_paths.get_user_directory(), "default", "lora-lab-tags.json")
+PATH = os.path.join(folders.get_user_directory(), "default", "lora-lab-tags.json")
 MAX_CATEGORIES, MAX_TAGS, MAX_TAG_LEN, MAX_NAME_LEN = 50, 500, 80, 40
 
 DEFAULT = {"categories": [

@@ -1,5 +1,5 @@
 # Character likeness: how alike the anime character in two pictures is, with CCIP (deepghs, model card: openrail).
-# Ported from imgutils.metrics.ccip (MIT) without the imgutils package itself: it needs numpy < 2 and ComfyUI uses numpy 2.
+# Ported from imgutils.metrics.ccip (MIT) without the imgutils package itself: it needs numpy < 2 and Kōbō uses numpy 2.
 # Made for one character per picture. Runs on the processor with onnxruntime (~0.3 s per new picture); the model is
 # loaded for each request and freed afterwards, so it never holds RAM while Kōbō draws.
 import json
@@ -11,10 +11,10 @@ import numpy as np
 import onnxruntime
 from PIL import Image
 
-import folder_paths
+from kobo_engine import paths as folders
 
 MODEL = "ccip-caformer-24-randaug-pruned"
-MODEL_DIR = os.path.join(folder_paths.models_dir, "ccip", MODEL)
+MODEL_DIR = os.path.join(folders.models_dir, "ccip", MODEL)
 FILES = ("model_feat.onnx", "model_metrics.onnx", "metrics.json")
 SIZE = 384
 _MEAN = np.array([0.48145466, 0.4578275, 0.40821073], np.float32)[:, None, None]

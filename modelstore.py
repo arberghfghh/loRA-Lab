@@ -1,4 +1,4 @@
-# 📦 Models: downloads the models in modelcatalog.json into ComfyUI's model folders (and pulls the writer into Ollama),
+# 📦 Models: downloads the models in modelcatalog.json into Kōbō's model folders (and pulls the writer into Ollama),
 # one at a time in a background thread, resuming half-finished files (.part) after a cancel or a restart.
 import hashlib
 import json
@@ -9,7 +9,7 @@ import time
 import urllib.error
 import urllib.request
 
-import folder_paths
+from kobo_engine import paths as folders
 
 from . import llm
 
@@ -20,18 +20,24 @@ _job = {"state": "idle"}
 _cancel = threading.Event()
 
 
+# Helpers for steps the engine doesn't have yet: not offered.
+NOT_YET = {"birefnet", "pose", "lineart", "union", "ipadapter", "hunyuan3d"}
+
+
 def catalog():
     with open(CATALOG_PATH, encoding="utf-8") as f:
-        return json.load(f)
+        cat = json.load(f)
+    cat["items"] = [i for i in cat["items"] if i["id"] not in NOT_YET]
+    return cat
 
 
 def _dir(folder):
-    """Where a file of this folder kind is saved: the first path ComfyUI knows for it."""
+    """Where a file of this folder kind is saved: the first one in engine/paths.py."""
     if folder.startswith("@models/"):
-        return os.path.join(folder_paths.models_dir, *folder[len("@models/"):].split("/"))
-    paths = folder_paths.get_folder_paths(folder)
+        return os.path.join(folders.models_dir, *folder[len("@models/"):].split("/"))
+    paths = folders.get_folder_paths(folder)
     if not paths:
-        raise RuntimeError(f"ComfyUI has no '{folder}' model folder")
+        raise RuntimeError(f"There's no '{folder}' model folder")
     return paths[0]
 
 
@@ -39,7 +45,7 @@ def _installed_file(f):
     if f["folder"].startswith("@models/"):
         return os.path.isfile(os.path.join(_dir(f["folder"]), f["name"]))
     try:
-        return bool(folder_paths.get_full_path(f["folder"], f["name"]))
+        return bool(folders.get_full_path(f["folder"], f["name"]))
     except Exception:
         return False
 

@@ -1,7 +1,7 @@
 {
   "name": "Kōbō",
   "short_name": "Kōbō",
-  "description": "Generate the same prompt across many LoRAs with your local ComfyUI.",
+  "description": "Generate the same prompt across many LoRAs on your own computer.",
   "start_url": "index.html",
   "scope": "./",
   "display": "standalone",

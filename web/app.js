@@ -1,17 +1,22 @@
 (() => {
 "use strict";
 
-// NEG_GUARD is appended to every job's negative prompt; POS_GUARD is intentionally empty.
+// NEG_GUARD is appended to every job's negative prompt (tests/ fails when it's empty); POS_GUARD is intentionally empty.
 const POS_GUARD = "";
-const NEG_GUARD = "";
+const NEG_GUARD = "loli, shota, child, kid, toddler, baby, aged down, underage, childlike body";
+// At CFG 1 (Anima Turbo, Fast) a model never sees the negative prompt, so this goes into the prompt as well, and for stories, manga and
+// art that keep nudity out with it (STORY_NEG.safe) the second one too.
+const CFG1_POS_GUARD = "any people in the picture are adults";
+const CFG1_SAFE_GUARD = "safe for work, everyone is fully dressed";
 // Sentence-style guards for the photoreal model types (Klein, Z-Image).
-const KLEIN_POS_GUARD = "";
-const KLEIN_NEG_GUARD = "";
+const KLEIN_POS_GUARD = "Any people in the picture are adults, 18 or older.";
+const KLEIN_NEG_GUARD = "child, minor, toddler, baby, teenager, underage person, childlike features";
 // Photoreal, natural-language model types (Klein, Z-Image) share the sentence-style guards above.
 const isPhotoEngine = (e) => e === "klein" || e === "zimage";
 // Single-file checkpoints (model + text encoder + VAE in one file): SDXL and SD 1.5.
 const isCkptEngine = (e) => e === "sdxl" || e === "sd15";
 
+const canDraw = (e) => !edition.engines || edition.engines.includes(e);
 const ENGINE_LABEL = { sdxl: "SDXL", sd15: "SD1.5", anima: "Anima", klein: "Klein", zimage: "Z-Image" };
 const ENGINE_DEFAULTS = {
   sdxl:  { steps: 28, cfg: 6, sampler: "euler_ancestral", scheduler: "normal", clipSkip: "2", strength: 0.8 },
@@ -33,16 +38,41 @@ const QUALITY = {
   zimage: { q: "", n: "blurry, low quality, lowres, jpeg artifacts, oversaturated, overexposed, distorted anatomy, deformed hands, extra fingers, extra limbs, bad proportions, disfigured face, watermark, signature, cropped, out of frame, duplicate, ugly, noisy, grainy" },
 };
 // Settings recommended on the model cards (Civitai / Hugging Face), on top of the model type's defaults.
-const MODEL_SPECS = [];   // [engine, /model file name/, {steps, cfg, sampler, scheduler, clipSkip}]
+const MODEL_SPECS = [   // [engine, /model file name/, {steps, cfg, sampler, scheduler, clipSkip}]
+  ["anima", /turbo/i, { steps: 10, cfg: 1, sampler: "euler", scheduler: "simple" }],
+];
 const SPEC_KEYS = ["steps", "cfg", "sampler", "scheduler", "clipSkip"];
-function recSpecs(engine, model) {
-  const d = ENGINE_DEFAULTS[engine], out = {};
+// Speed, kept per model type. Best calculates every step. Balanced has the same steps but works out about half of them from the others
+// (Guess in engine/sampling.py), so it's nearly the same picture. Fast adds a speed LoRA, which needs only a few steps.
+const SPEEDS = {
+  best: ["Best", "every step is calculated."],
+  balanced: ["Balanced", "nearly the same picture in a bit over half the time. About half of the steps are worked out from the others."],
+  fast: ["Fast", "a simpler picture in a few steps, with a speed LoRA. At CFG 1 it ignores the negative prompt."],
+};
+const SPEED_LORAS = [   // [engine, /LoRA file name/, the settings its makers give]
+  ["sd15", /(^|[^a-z])lcm([^a-z]|$)/i, { cfg: 1, sampler: "lcm", scheduler: "sgm_uniform" }],
+  ["sdxl", /lightning[ _-]*\d+[ _-]*step/i, { cfg: 1, sampler: "euler", scheduler: "sgm_uniform" }],
+  ["sdxl", /(^|[^a-z])lcm([^a-z]|$)/i, { cfg: 1, sampler: "lcm", scheduler: "sgm_uniform" }],
+];
+const SPEED_GET = { sd15: "speed15", sdxl: "speedxl" };   // what the Models window has for it
+const speedKind = (n) => SPEED_LORAS.find(([en, re]) => (loraInfo[n] || {}).family === en && re.test(stem(n)));
+const speedSteps = (n) => Number((stem(n).match(/(\d+)[ _-]*step/i) || [])[1]) || 8;   // each file is made for its own number of steps
+const speedLora = () => (lists.speed || []).filter(n => loraInfo[n].family === S.engine)
+  .sort((a, b) => SPEED_LORAS.indexOf(speedKind(a)) - SPEED_LORAS.indexOf(speedKind(b)) || speedSteps(b) - speedSteps(a))[0];   // more steps: a better picture
+const GUESS_MIN = 16;   // with fewer steps each one counts
+const GUESS_NOT = ["heun", "dpmpp_2s_ancestral", "dpmpp_sde"];   // they ask the model twice per step, so there's less to gain
+const canGuess = (e) => !!lists.guess && Number(e.steps) >= GUESS_MIN && !GUESS_NOT.includes(e.sampler);
+// The speed these settings really give.
+const speedOf = (e) => e.speed === "fast" && speedLora() ? "fast" : e.speed === "balanced" && canGuess(e) ? "balanced" : "best";
+function recSpecs(engine, model, fast) {
+  const d = ENGINE_DEFAULTS[engine], out = {}, lora = fast && speedLora();
   for (const k of SPEC_KEYS) if (d[k] != null) out[k] = d[k];
   for (const [en, re, s] of MODEL_SPECS) if (en === engine && re.test(model || "")) Object.assign(out, s);
-  return out;
+  return lora ? Object.assign(out, speedKind(lora)[2], { steps: speedSteps(lora) }) : out;
 }
-// Each model keeps its own steps/CFG/sampler/scheduler: the recommended ones until you change them for that model.
-const specsFor = (e, model) => (e.specs || {})[model] || recSpecs(S.engine, model);
+// Each model keeps its own steps/CFG/sampler/scheduler: the recommended ones until you change them for that model. Fast has a set of its own.
+const specKey = (e, model) => e.speed === "fast" ? model + "|fast" : model;
+const specsFor = (e, model) => (e.specs || {})[specKey(e, model)] || recSpecs(S.engine, model, e.speed === "fast");
 function setModel(e, model) {
   if (!e.specs) { e.specs = {}; delete e.stepSets; delete e.modelSched; e.model = ""; }
   if (e.model !== model) Object.assign(e, specsFor(e, model));
@@ -106,7 +136,7 @@ const defaultState = () => ({
   charId: "", charUse: { appearance: true, outfit: true, loras: true, ref: false, face: true }, faceWeight: 0.5, newLook: "ai",
   seq: { on: false, count: 4, story: "", beats: [], sameSeed: true, carry: true },
   poseUpload: null, poseSize: null, poseOn: true, poseKind: "pose", poseStrength: 0.9, poseDark: true,
-  detail: 0, teaCache: "fast", couple: { on: false, left: "", right: "" },
+  detail: 0, couple: { on: false, left: "", right: "" },
   eng: {},
   loras: {},
   showGenLoras: false,
@@ -258,10 +288,10 @@ async function loadModels() {
     api("/object_info/ASALabFaceCrop").then(d => lists.faceFix = !!d.ASALabFaceCrop).catch(() => lists.faceFix = false),
     api("/object_info/UltimateSDUpscale").then(d => lists.usdu = !!d.UltimateSDUpscale).catch(() => lists.usdu = false),
     api("/object_info/DetailDaemonSamplerNode").then(d => lists.detailDaemon = !!d.DetailDaemonSamplerNode).catch(() => lists.detailDaemon = false),
-    api("/object_info/AnimaTeaCache").then(d => lists.teaCache = !!d.AnimaTeaCache).catch(() => lists.teaCache = false),
+    api("/object_info/GuessSteps").then(d => lists.guess = !!d.GuessSteps).catch(() => lists.guess = false),
     api("/object_info/PathchSageAttentionKJ").then(d => lists.sage = !!d.PathchSageAttentionKJ).catch(() => lists.sage = false),
     api("/object_info/AnimaNormalizedAttentionGuidance").then(d => lists.nag = !!d.AnimaNormalizedAttentionGuidance).catch(() => lists.nag = false),
-    api("/object_info/DiTSpectrumPatch").then(d => lists.spectrum = !!d.DiTSpectrumPatch).catch(() => lists.spectrum = false),
+    api("/object_info/ImageStitch").then(d => lists.panel = !!d.ImageStitch).catch(() => lists.panel = false),
     api("/object_info/PCTextEncode").then(d => lists.couple = !!d.PCTextEncode).catch(() => lists.couple = false),
     api("/object_info/PCAnimaAttnCouplePatch").then(d => lists.coupleAnima = !!d.PCAnimaAttnCouplePatch).catch(() => lists.coupleAnima = false),
     api("/lora-lab/likeness/status").then(d => lists.likeness = !!d.ready).catch(() => lists.likeness = false),
@@ -282,7 +312,8 @@ function kleinTE(model) {
 function classify(name, m) {
   const s = m ? [m.ss_base_model_version, m["modelspec.architecture"], m.ss_network_module].join(" ").toLowerCase() : "";
   let family = "other";
-  if (s.includes("anima") || (!m && /anima/i.test(name))) family = "anima";
+  if (m && m.kobo_family) family = m.kobo_family;   // read from its layers by the server
+  else if (s.includes("anima") || (!m && /anima/i.test(name))) family = "anima";
   else if (s.includes("sdxl") || s.includes("stable-diffusion-xl")) family = "sdxl";
   else if (s.includes("sd_v1") || s.includes("stable-diffusion-v1")) family = "sd15";
   else if (/flux2|flux\.2|flux-2|klein/.test(s) || (!m && /klein|flux2|flux-2/i.test(name))) family = "klein";
@@ -323,7 +354,8 @@ const ANIMAL_TRAIN_TAGS = new Set(["zoophilia", "bestiality", "animal penis", "c
 const EXPLICIT_TRAIN_TAGS = new Set(["nude", "completely nude", "naked", "nipples", "areolae", "areola", "pussy", "penis", "sex", "cum", "nsfw",
   "explicit", "breasts out", "topless", "bottomless", "vaginal", "anal", "fellatio", "paizuri", "masturbation", "pubic hair", "uncensored",
   "censored", "erection", "testicles", "ahegao", "rating explicit", "rating questionable"]);
-const CHILD_TRAIN_TAGS = new Set([]);
+// Same set as loramerge.CHILD_TAGS.
+const CHILD_TRAIN_TAGS = new Set(["loli", "lolicon", "shota", "shotacon", "child", "kid", "toddler", "aged down", "oppai loli", "cub", "underage"]);
 const ADULT_NAME_RE = /(nsfw|hentai|nude|naked|lewd|nipple|niple|areola|panties|penis|pussy|cock|bulge|ass[_ -]?ripple|\bsex|cum\b|ahegao|porn|thicc|expressive_h|(^|[_ -])h([_ -]|\.|$))/i;
 // Sarada Uchiha (Boruto) is a child character; this LoRA was trained on explicit images of her.
 const BLOCKED_LORAS = new Set(["Dart-sarada.safetensors"]);
@@ -354,7 +386,8 @@ async function setLoraFlag(n, flag) {
 }
 
 async function loadLoras() {
-  const all = await api("/models/loras").catch(() => []);
+  const all = await api("/models/loras").catch(() => null);
+  if (!all) return;   // the server doesn't answer: keep the lists as they are
   const missing = all.filter(n => !loraInfo[n]);
   await Promise.all([loadLoraFlags(), ...missing.map(async n => {
     let m = null;
@@ -362,7 +395,8 @@ async function loadLoras() {
     loraInfo[n] = classify(n, m);
   })]);
   blockedLoras = all.filter(n => loraInfo[n].blocked);
-  lists.loras = all.filter(n => !loraInfo[n].blocked);
+  lists.speed = all.filter(n => !loraInfo[n].blocked && speedKind(n));   // for Fast, not for comparing
+  lists.loras = all.filter(n => !loraInfo[n].blocked && !speedKind(n));
 }
 
 // ---------- settings UI ----------
@@ -372,7 +406,7 @@ const isAnimaModel = (n) => /anima/i.test(n) || ANIMA_MERGES.test(n);
 const MAIN_ANIMA = /(?!)/;   // no main Anima model: the list keeps its order
 function modelList() {
   if (mode === "story" && S.engine === "sdxl") return lists.checkpoints.filter(n => STORY_SDXL.test(n) && ckptFamily[n] !== "sd15");
-  if (S.engine === "anima") return [...lists.diffusion_models, ...lists.unet_gguf].filter(isAnimaModel).sort((a, b) => MAIN_ANIMA.test(b) - MAIN_ANIMA.test(a));
+  if (S.engine === "anima") return [...new Set([...lists.diffusion_models, ...lists.unet_gguf])].filter(isAnimaModel).sort((a, b) => MAIN_ANIMA.test(b) - MAIN_ANIMA.test(a));
   if (S.engine === "klein") return [...new Set([...lists.unet_gguf, ...lists.unet])].filter(n => /klein/i.test(n))
     .sort((a, b) => /9b/i.test(b) - /9b/i.test(a));
   if (S.engine === "zimage") return [...new Set([...lists.diffusion_models, ...lists.unet_gguf])].filter(n => /z[-_]?image/i.test(n));
@@ -383,10 +417,16 @@ function modelList() {
 
 function renderSettings() {
   if (mode === "story" && !STORY_ENGINES.includes(S.engine)) S.engine = "anima";
+  // Story starts on Anima, but not when there's no Anima model and nobody picked it.
+  if (!canDraw(S.engine) || (mode === "story" && S.engine === "anima" && !S.enginePicked && !modelList().length && lists.checkpoints.length)) S.engine = "sdxl";
   if (S.engine === "anima") loadAcTags();   // animaArtists needs the artist names
   for (const b of $("engineSeg").children) {
     b.classList.toggle("on", b.dataset.e === S.engine);
     b.style.display = mode !== "story" || STORY_ENGINES.includes(b.dataset.e) ? "" : "none";
+    b.dataset.about ||= b.title;
+    b.disabled = !canDraw(b.dataset.e);
+    b.title = !b.disabled ? b.dataset.about : b.dataset.e === "anima" ? "Kōbō draws with Anima through stable-diffusion.cpp only, so far. README.md says how to add it"
+      : `${ENGINE_LABEL[b.dataset.e]} isn't in Kōbō yet`;
   }
   renderEngineThumbs(); renderPose(); renderSeq(); renderExtras();
   $("engineHint").textContent = {
@@ -401,6 +441,8 @@ function renderSettings() {
   fillSelect($("model"), models, e.model);
   if (!models.length) $("model").append(el("option", { value: "", text: { sdxl: "No checkpoints found", sd15: "No SD1.5 checkpoint (.safetensors) in checkpoints", anima: "No Anima model in diffusion_models", klein: "No Klein model in diffusion_models", zimage: "No Z-Image model in diffusion_models" }[S.engine] }));
   if (models.length) setModel(e, $("model").value);
+  if (e.speed === "fast" && lists.speed && !speedLora()) setSpeed(e, "best");   // its LoRA was deleted
+  renderSpeed();
   renderSpecs();
   $("sdxlExtra").style.display = isCkptEngine(S.engine) ? "" : "none";
   $("unetExtra").style.display = isCkptEngine(S.engine) ? "none" : "";
@@ -419,8 +461,8 @@ function renderSettings() {
   }
   if (!isCkptEngine(S.engine)) { e.te = $("te").value; e.avae = $("avae").value; }
   $("lockNote").textContent = isPhotoEngine(S.engine)
-    ? "An adults-only sentence is added to the prompt and child-related terms to the negative prompt, as in your Klein workflow."
-    : "Child-related terms are always added to the negative prompt.";
+    ? "An adults-only sentence is added to the prompt and child-related terms to the negative prompt, as in your Klein workflow. A prompt with child-related words isn't drawn."
+    : "Child-related terms are always added to the negative prompt and left out of the prompt. At CFG 1, where the negative prompt does nothing, the prompt also says that any people are adults.";
   $("prompt").placeholder = S.engine === "zimage"
     ? 'Studio product shot of a white sneaker on a pastel podium, soft shadows, bold headline text "RUN LIGHTER"…'
     : S.engine === "klein" ? "A woman in a red evening dress on a balcony at night, city lights, cinematic photo…" : "1girl, solo, long silver hair, ...";
@@ -443,14 +485,46 @@ function renderSettings() {
   renderLibrary();
 }
 
+function setSpeed(e, speed) {
+  const sets = (e.speed === "fast") !== (speed === "fast");
+  e.speed = speed;
+  if (sets && e.model) Object.assign(e, specsFor(e, e.model));
+}
+// Why a speed can't be used with these settings, or "".
+function speedOff(speed) {
+  const e = E(), full = e.speed === "fast" ? specsFor({ ...e, speed: "best" }, e.model) : e;
+  if (S.engine === "anima" && speed !== "best" && /turbo/i.test(e.model || "")) return "Turbo is Anima's fast version already.";
+  if (speed === "fast" && S.engine === "anima") return "Anima's fast version is its Turbo model: pick that in the Model panel.";
+  if (speed !== "balanced" || canGuess(full)) return "";
+  return !lists.guess ? "Balanced needs a newer stable-diffusion.cpp. README.md says where to get it."
+    : Number(full.steps) < GUESS_MIN ? `Balanced needs ${GUESS_MIN} steps or more.` : `Balanced doesn't help much with the sampler ${full.sampler}.`;
+}
+function pickSpeed(speed) {
+  const why = speedOff(speed);
+  if (why) return toast(why);
+  if (speed === "fast" && !speedLora()) return openModels(false, SPEED_GET[S.engine]);   // ticked, ready to download
+  setSpeed(E(), speed); save(); renderSettings();
+  toast(`${SPEEDS[speed][0]}: ${SPEEDS[speed][1]}`, true);
+}
+function renderSpeed() {   // next to Generate, and in the Model panel
+  const on = speedOf(E());
+  for (const seg of document.querySelectorAll(".speedseg")) {
+    seg.style.display = isPhotoEngine(S.engine) ? "none" : "";
+    seg.replaceChildren(...Object.entries(SPEEDS).map(([k, [label, about]]) => el("button", { type: "button", class: k === on ? "on" : null, text: label,
+      title: speedOff(k) || about, "aria-pressed": k === on, "aria-disabled": speedOff(k) ? "true" : null, onclick: () => pickSpeed(k) })));
+  }
+  $("speedWrap").style.display = isPhotoEngine(S.engine) ? "none" : "";
+  $("speedHint").textContent = SPEEDS[on][1][0].toUpperCase() + SPEEDS[on][1].slice(1);
+}
 const specText = (s) => `${s.steps} steps · CFG ${s.cfg} · ${S.engine === "klein" ? s.sampler : s.sampler + "/" + s.scheduler}`;
+const speedText = (b) => b.speed && b.speed !== "best" ? ` (${SPEEDS[b.speed][0]})` : "";
 const alsoModels = () => { const e = E(), ms = modelList(); return (e.also || []).filter(m => m !== e.model && ms.includes(m)); };
 function renderSpecs() {
-  const e = E(), own = !!e.specs[e.model], h = $("specHint");
+  const e = E(), own = !!(e.specs || {})[specKey(e, e.model)], h = $("specHint");   // no specs yet when no model is installed
   h.innerHTML = "";
   if (e.model) h.append(`⚙ ${specText(e)} · ${own ? "your settings for this model" : "recommended for this model"}`);
   if (e.model && own) h.append(el("button", { class: "btn sm", text: "↺ Recommended", style: "margin-left:6px", title: "Go back to this model's recommended steps, CFG, sampler and scheduler",
-    onclick: () => { delete e.specs[e.model]; Object.assign(e, recSpecs(S.engine, e.model)); save(); renderSettings(); } }));
+    onclick: () => { delete e.specs[specKey(e, e.model)]; Object.assign(e, specsFor(e, e.model)); save(); renderSettings(); } }));
   const others = modelList().filter(m => m !== e.model), box = $("alsoModels");
   $("alsoWrap").style.display = others.length ? "" : "none";
   box.innerHTML = "";
@@ -584,7 +658,7 @@ function updateSummary() {
 }
 
 function bindSettings() {
-  $("engineSeg").addEventListener("click", (ev) => { const e = (ev.target.closest("[data-e]") || {}).dataset?.e; if (e && e !== S.engine) { if (queuing) return toast("Wait until the current batch is sent, then switch."); S.engine = e; save(); renderSettings(); } });
+  $("engineSeg").addEventListener("click", (ev) => { const e = (ev.target.closest("[data-e]") || {}).dataset?.e; if (e && e !== S.engine) { if (queuing) return toast("Wait until the current batch is sent, then switch."); S.engine = e; S.enginePicked = true; save(); renderSettings(); } });
   $("model").addEventListener("change", () => {
     const e = E(), oldK = qualityKey(S.engine, e.model), newK = qualityKey(S.engine, $("model").value);
     if (oldK !== newK) {   // swap quality/negative defaults only if the user hasn't customised them
@@ -597,7 +671,7 @@ function bindSettings() {
   });
   const bindE = (id, key, conv = (v) => v) => $(id).addEventListener("change", () => {
     const e = E(); e[key] = conv($(id).value);
-    if (SPEC_KEYS.includes(key) && e.model) { e.specs[e.model] = Object.fromEntries(SPEC_KEYS.filter(k => e[k] != null).map(k => [k, e[k]])); renderSpecs(); }
+    if (SPEC_KEYS.includes(key) && e.model) { e.specs[specKey(e, e.model)] = Object.fromEntries(SPEC_KEYS.filter(k => e[k] != null).map(k => [k, e[k]])); renderSpeed(); renderSpecs(); }
     save();
   });
   bindE("vae", "vae"); bindE("clipSkip", "clipSkip"); bindE("te", "te"); bindE("avae", "avae");
@@ -611,10 +685,8 @@ function bindSettings() {
   $("histBtn").onclick = () => document.body.classList.toggle("histopen");
   $("negativeQuick").addEventListener("input", () => { E().negative = $("negativeQuick").value; save(); });
   $("detail").addEventListener("change", () => { S.detail = Number($("detail").value); save(); });
-  $("teaCache").addEventListener("change", () => { S.teaCache = $("teaCache").value; save(); });
   $("sageOn").addEventListener("change", () => { S.sage = $("sageOn").checked; save(); });
   $("nagOn").addEventListener("change", () => { S.nag = $("nagOn").checked; save(); });
-  $("specOn").addEventListener("change", () => { S.spectrum = $("specOn").checked; save(); renderExtras(); });
   $("coupleOn").addEventListener("change", () => { S.couple = { ...S.couple, on: $("coupleOn").checked }; save(); renderExtras(); });
   for (const side of ["left", "right"]) {
     const box = $("couple" + side[0].toUpperCase() + side.slice(1));
@@ -688,7 +760,7 @@ function refLatent(g, vae, toOutputSize, r, base = 20) {
   g[enc] = { class_type: "VAEEncode", inputs: { pixels: [scale, 0], vae } };
   return [enc, 0];
 }
-// IP-Adapter (optional ComfyUI_IPAdapter_plus node pack): SDXL uses Image 2 as a "look like this" reference.
+// IP-Adapter (not in the engine yet): SDXL uses Image 2 as a "look like this" reference.
 const ipaAvailable = () => lists.ipadapter.length > 0 && lists.clipVision.length > 0;
 const ipaActive = () => !plainGraph && S.engine === "sdxl" && ipaAvailable() && !!(S.extraRefs || [])[0];
 function ipaFiles() {
@@ -771,7 +843,7 @@ function charPromptParts(newLook, prompt) {
 const faceRef = () => { const ch = activeChar(); return ch && ch.ref && S.charUse.face !== false ? ch.ref : null; };
 const ipaFaceModel = () => lists.ipadapter.find(n => /sdxl/i.test(n) && /face/i.test(n) && !/faceid/i.test(n));
 const faceLockSupport = () => S.engine === "klein" ? "klein" : S.engine === "sdxl" && ipaAvailable() && ipaFaceModel() ? "ipa"
-  : S.engine === "anima" && !activeRef() && !poseActive() ? "panel" : null;
+  : S.engine === "anima" && lists.panel && !activeRef() && !poseActive() ? "panel" : null;
 const faceLockActive = () => !!faceRef() && !!faceLockSupport();
 // Where the head usually is: near the top centre of a full-body image, the upper middle of a portrait.
 function faceBox(size) {
@@ -807,6 +879,42 @@ function charSafePrompt(prompt) {
   const drop = new Set(clashingTags(prompt));
   return drop.size ? splitTags(prompt).filter(t => !drop.has(t)).join(", ") : prompt;
 }
+// Child-related words never reach a picture, whoever wrote them: typed, a LoRA's words, a character, a story. Matched as
+// whole words after childWord() turned brackets into spaces; "baby blue" and "baby's-breath" are a colour and a flower.
+const CHILD_WORDS = /\b(?:loli(?:s|con)?|shota(?:s|con)?|child(?:ren|like)?|kids?|toddlers?|infants?|baby(?! blue| pink|['’]s[- ]breath)|babies|minors?|preteens?|under-?aged?|aged[- ]down|kindergart\w*|(?:elementary|middle|grade) school\w*|randoseru|little (?:girl|boy)s?|(?:[1-9]|1[0-7])[- ]?(?:yo|y\/o|years?[- ]old|yrs?[- ]old))\b|^cub$/;
+// The Adult and Story workspaces also leave out teenagers, and the characters on Genshin Impact's child body model
+// (the same ones as llm.CHILD_CHARACTERS), who are only drawn in General.
+const TEEN_WORDS = /\b(?:teen(?:s|age|aged|agers?)?|school ?(?:girl|boy)s?|young (?:girl|boy)s?)\b/;
+const CHILD_CHARS = /\b(?:aino(?! minako)|diona|dori|iansan|kachina|(?<!paul )klee|kusanali|nahida|paimon|prune(?= genshin)|qiqi|sayu|sigewinne|yaoyao)\b/;
+function childWord(text) {   // the first child-related word in the text, or ""
+  const t = normTag((text || "").replace(/[\\()[\]{}]/g, " "));
+  const m = t.match(CHILD_WORDS) || (adultMode() ? t.match(TEEN_WORDS) || t.match(CHILD_CHARS) : null);
+  return m ? m[0] : "";
+}
+// An error that is Kōbō's own "no", not the server refusing the job.
+const refusal = (msg) => Object.assign(new Error(msg), { refused: true });
+// Tag prompts lose the child-related tags (added to `left`, to tell the user). The sentence models (photo) refuse the
+// prompt instead: without the word, the rest of the sentence ("… on a swing at the playground") can still draw a child.
+function childSafe(text, photo, left = []) {
+  const word = childWord(text);
+  if (!word) return text;
+  if (photo) throw refusal(`This prompt isn't drawn: "${word}" is child-related. Take it out and try again.`);
+  const out = [];
+  let open = "";   // brackets a dropped tag opened for the tags after it: "(kid, swing:1.2)" -> "(swing:1.2)"
+  for (const t of splitTags(text)) {
+    if (!childWord(t)) { out.push(open + t); open = ""; continue; }
+    left.push(normTag(t.replace(/[\\()[\]{}]/g, " ").replace(/:\s*-?[\d.]+\s*$/, "")));
+    const bare = t.replace(/\\./g, ""), n = (re) => (bare.match(re) || []).length;
+    let extra = n(/[)\]}]/g) - n(/[([{]/g);
+    if (extra < 0) open += bare.match(/^[([{]*/)[0].slice(0, -extra);
+    else if (extra > 0) {   // it closed a group: (swing, kid:1.2) -> (swing:1.2)
+      const gone = Math.min(extra, open.length), [, weight, close] = bare.match(/(:\s*-?[\d.]+\s*)?([)\]}]*)$/);
+      open = open.slice(gone);
+      if ((extra -= gone) && out.length) out[out.length - 1] += (gone ? "" : weight || "") + close.slice(-extra);
+    }
+  }
+  return out.join(", ");
+}
 // "portrait" / "landscape" typed in the prompt or the idea box pick the image shape; the word itself isn't sent to the model.
 const ORIENT_RE = /(^|[\s,(])(?:in\s+)?(portrait|landscape)(?:\s+(?:mode|orientation|format))?(?!\s*\()(?=$|[\s,).])/gi;
 function orientationIn(text) {
@@ -837,10 +945,6 @@ function applyOrientation(o) {
 // Extra detail (Detail Daemon nodes): the model is told the noise is a little lower than it is in the middle steps, so it
 // adds finer detail. It wraps the sampler, so these pictures are drawn with SamplerCustom instead of KSampler.
 const detailAmount = () => lists.detailDaemon && S.engine !== "klein" ? Number(S.detail) || 0 : 0;
-// Anima TeaCache presets from ComfyUI-Anima-TeaCache's README, per sampler: [threshold, start, end]. Other samplers: off.
-const TEACACHE = { er_sde: { safe: [0.15, 0, 1], fast: [0.2, 0, 1] }, euler: { safe: [0.05, 0, 1], fast: [0.075, 0.3, 1] },
-  euler_ancestral: { safe: [0.75, 0, 0.75], fast: [0.85, 0, 0.75] } };
-const teaCachePreset = (e) => lists.teaCache && S.engine === "anima" ? (TEACACHE[e.sampler] || {})[S.teaCache ?? "fast"] || null : null;
 // Two people (Prompt Control's Attention Couple): the scene acts on the whole picture, each person's tags only on their
 // half, so looks don't swap or mix. Illustrious / Pony / SD 1.5, and Anima through Prompt Control's experimental patch.
 const PC_WORDS = /\b(AND|BREAK|COUPLE|FILL|MASK|MASKW|MASK_SIZE|IMASK|AREA|FEATHER|STYLE|SDXL|TE|TE_WEIGHT|CLIP_L|SUB|SEG|DEF|NODE|FILTER|COMBINE|AVG|CAT|NOISE)\b/g;
@@ -858,25 +962,19 @@ function coupleHalves(opts, lead) {
 }
 function renderExtras() {
   const detail = !!lists.detailDaemon && S.engine !== "klein", couple = coupleEngine();
-  const tea = !!lists.teaCache && S.engine === "anima", sage = !!lists.sage;
-  const anima = S.engine === "anima", spec = spectrumOn();
-  $("teaWrap").style.display = tea && !spec ? "" : "none";   // Spectrum takes over from TeaCache while it's on
-  $("teaCache").value = S.teaCache ?? "fast";
+  const sage = !!lists.sage, anima = S.engine === "anima";
   $("sageWrap").style.display = sage ? "" : "none";
   $("sageOn").checked = S.sage !== false;
   $("nagWrap").style.display = !!lists.nag && anima ? "" : "none";
   $("nagOn").checked = S.nag !== false;
-  $("specWrap").style.display = !!lists.spectrum && anima ? "" : "none";
-  $("specOn").checked = S.spectrum === true;
   $("detailWrap").style.display = detail ? "" : "none";
   $("detail").value = String(S.detail || 0);
   $("coupleBox").style.display = couple ? "" : "none";
   $("coupleOn").checked = !!S.couple.on;
   $("coupleWrap").style.display = S.couple.on ? "" : "none";
   $("coupleLeft").value = S.couple.left || ""; $("coupleRight").value = S.couple.right || "";
-  $("extraSection").style.display = detail || couple || tea || sage || (anima && (lists.nag || lists.spectrum)) ? "" : "none";
+  $("extraSection").style.display = detail || couple || sage || (anima && lists.nag) ? "" : "none";
 }
-const spectrumOn = () => S.engine === "anima" && !!lists.spectrum && S.spectrum === true;
 // SageAttention (KJNodes' node, its name misspelt upstream): on by default.
 function sageModel(g, model) {
   if (!lists.sage || S.sage === false) return model;
@@ -902,22 +1000,29 @@ function buildGraph(lora, seed, prefix, opts = {}) {
   const face = faceLockActive() ? faceRef() : null;
   const panel = face && faceLockSupport() === "panel";
   const pose = poseActive() ? S.poseUpload : null;
-  const prompt = charSafePrompt(opts.prompt ?? dropOrientation(S.prompt));
+  const left = [], safeText = (t) => childSafe(t, photo, left);
+  const asked = charSafePrompt(opts.prompt ?? dropOrientation(S.prompt)), prompt = safeText(asked);
+  if (asked.trim() && !prompt.trim()) throw refusal("This prompt isn't drawn: everything in it is child-related.");
   // Story with a co-star: both characters' tags, without their own "1girl"/"solo" (the scene's people count wins).
-  const leadParts = opts.cast ? charPromptParts(opts.newLook, prompt).map(dropCountTags) : charPromptParts(opts.newLook, prompt);
-  const charParts = opts.cast ? [...leadParts, ...opts.cast] : leadParts;
-  const halves = panel || photo ? null : coupleHalves(opts, leadParts);
+  const leadParts = (opts.cast ? charPromptParts(opts.newLook, prompt).map(dropCountTags) : charPromptParts(opts.newLook, prompt)).map(safeText);
+  const charParts = opts.cast ? [...leadParts, ...opts.cast.map(safeText)] : leadParts;
+  const halves = panel || photo ? null : coupleHalves(opts, leadParts)?.map(safeText);
   const chain = loraChain(lora, opts.extraLoras, joinTags([prompt, ...charParts]));
-  const triggers = chain.map(l => loraState(l.name).triggers);
+  const triggers = chain.map(l => safeText(loraState(l.name).triggers)), speed = speedOf(e);
+  if (speed === "fast") chain.unshift({ name: speedLora(), strength: 1 });
   // Sequence: the finished first frame, loaded straight from the output folder.
   const prev = opts.prev ? { name: `${opts.prev.filename} [output]`, subfolder: opts.prev.subfolder || "" } : null;
+  const quality = safeText(e.quality);
   const pos = photo
-    ? [joinTags([e.quality, ...triggers, ...charParts, prompt]).replace(/([^.!?])$/, "$1."), klein && face ? KLEIN_FACE_HINT : "", klein && pose ? KLEIN_POSE_HINT : "", klein && prev ? KLEIN_CARRY_HINT : "", KLEIN_POS_GUARD].filter(Boolean).join(" ")
+    ? [joinTags([quality, ...triggers, ...charParts, prompt.replace(KLEIN_POS_GUARD, "")]).replace(/([^.!?])$/, "$1."), klein && face ? KLEIN_FACE_HINT : "", klein && pose ? KLEIN_POSE_HINT : "", klein && prev ? KLEIN_CARRY_HINT : "", KLEIN_POS_GUARD].filter(Boolean).join(" ")
     // With the two people kept apart, each one's look goes in their own half (below), not in the whole-picture prompt.
-    : animaArtists(joinTags([e.quality, ...triggers, ...(halves && opts.cast ? [] : charParts), prompt, panel ? FACE_PANEL_TAG : "", POS_GUARD]));
+    : animaArtists(joinTags([quality, ...triggers, ...(halves && opts.cast ? [] : charParts), prompt.replace(CFG1_POS_GUARD, ""), panel ? FACE_PANEL_TAG : "", Number(e.cfg) <= 1 ? CFG1_POS_GUARD : POS_GUARD,
+      Number(e.cfg) <= 1 && (opts.neg || "").includes(STORY_NEG.safe) ? CFG1_SAFE_GUARD : ""]));
   const ch = activeChar();
   // "multiple views" also invites back views, which hide the face, unless the prompt asks for one.
-  const neg = joinTags([e.negative, ch && ch.negative, opts.neg, panel && !/\bfrom behind\b/i.test(prompt) ? "from behind" : "", photo ? KLEIN_NEG_GUARD : NEG_GUARD]);
+  const guard = photo ? KLEIN_NEG_GUARD : NEG_GUARD;   // settings loaded back from a picture already have it once
+  const neg = joinTags([(e.negative || "").replace(guard, ""), ch && ch.negative, opts.neg, panel && !/\bfrom behind\b/i.test(prompt) ? "from behind" : "", guard]);
+  if (left.length) toast("Child-related tags were left out: " + [...new Set(left)].join(", ").slice(0, 300));
   const g = {};
   let model, clip, vae;
   // Chains LoRA loaders; SDXL LoRAs also patch the text encoder.
@@ -1028,17 +1133,6 @@ function buildGraph(lora, seed, prefix, opts = {}) {
       model = ["sr1", 0];
     }
     if (zimage) { g["15"] = { class_type: "ModelSamplingAuraFlow", inputs: { model, shift: 3 } }; model = ["15", 0]; }
-    const tc = spectrumOn() ? null : teaCachePreset(e);   // after the LoRAs, as TeaCache's README asks; Spectrum skips the same steps
-    if (tc) {
-      g["16"] = { class_type: "AnimaTeaCache", inputs: { model, rel_l1_thresh: tc[0], start_percent: tc[1], end_percent: tc[2], cache_device: "cuda" } };
-      model = ["16", 0];
-    }
-    if (spectrumOn()) {   // the author's Anima defaults; steps must equal the sampler's steps (set below)
-      g["spec"] = { class_type: "DiTSpectrumPatch", inputs: { model, steps: Number(e.steps), window_size: 2.0, flex_window: 0.25,
-        warmup_steps: 6, tail_actual_steps: 3, blend_w: 0.3, cheby_degree: 3, ridge_lambda: 0.1, history_size: 100,
-        enabled: true, one_sampler_only: false, verbose: false } };
-      model = ["spec", 0];
-    }
   }
   g["5"] = { class_type: "CLIPTextEncode", inputs: { text: pos, clip } };
   g["6"] = { class_type: "CLIPTextEncode", inputs: { text: neg, clip } };
@@ -1046,7 +1140,7 @@ function buildGraph(lora, seed, prefix, opts = {}) {
     const [l, r] = halves.map(h => animaArtists(pcText(h)));
     g["5"] = { class_type: "PCTextEncode", inputs: { clip, text: `${pcText(pos)} COUPLE(0 0.5) ${l} COUPLE(0.5 1) ${r}` } };
     if (S.engine === "anima") { g["5a"] = { class_type: "PCAnimaAttnCouplePatch", inputs: { model } }; model = ["5a", 0]; }
-    // Prompts with hooks make ComfyUI 0.38 load SDXL the old way, which then mixes fp16 inputs with bf16 weights unless
+    // Prompts with hooks load SDXL the old way, which then mixes fp16 inputs with bf16 weights unless
     // the compute type is set (tested 2026-11-05). That way is also slower: about twice the time per picture.
     else { g["5d"] = { class_type: "ModelComputeDtype", inputs: { model, dtype: "fp16" } }; model = ["5d", 0]; }
   }
@@ -1078,6 +1172,7 @@ function buildGraph(lora, seed, prefix, opts = {}) {
     g["88"] = { class_type: "ImageCrop", inputs: { image: ["9", 0], width: S.w, height: S.h, x: S.w + FACE_PANEL_GAP, y: 0 } };
     out = ["88", 0];
   } else g["7"] = { class_type: zimage ? "EmptySD3LatentImage" : "EmptyLatentImage", inputs: { width: S.w, height: S.h, batch_size: 1 } };
+  if (speed === "balanced") { g["sp"] = { class_type: "GuessSteps", inputs: { model } }; model = ["sp", 0]; }
   const detail = detailAmount(), denoise = ref ? S.denoise : 1;
   if (detail) {
     g["d0"] = { class_type: "BasicScheduler", inputs: { model, scheduler: e.scheduler, steps: Number(e.steps), denoise } };
@@ -1094,7 +1189,7 @@ function buildGraph(lora, seed, prefix, opts = {}) {
 }
 
 function nodeErrorText(body) {
-  if (!body) return "Unknown error";
+  if (!body) return "";   // not from the server: callers show err.message
   const parts = [];
   if (body.error) parts.push(body.error.message + (body.error.details ? ": " + body.error.details : ""));
   for (const ne of Object.values(body.node_errors || {})) for (const er of ne.errors || []) parts.push(`${ne.class_type}: ${er.message}${er.details ? " — " + er.details : ""}`);
@@ -1104,7 +1199,7 @@ function nodeErrorText(body) {
 // opts is the click event when bound as onclick; only { variations } changes anything.
 let queuing = false;   // true while generate() is building and sending a batch
 async function generate(opts) {
-  if (queuing) return toast("Still sending the last batch to ComfyUI…");
+  if (queuing) return toast("Still sending the last batch…");
   queuing = true;
   try { await generateNow(opts); } finally { queuing = false; }
 }
@@ -1143,7 +1238,7 @@ async function generateNow(opts) {
 function newBatch(e, id, r, seq, newLook, count, seed0) {
   const batch = {
     id, engine: S.engine, model: e.model, prompt: newLook ?? S.prompt, newLook: !!newLook, w: S.w, h: S.h, steps: e.steps, cfg: e.cfg,
-    sampler: e.sampler, scheduler: e.scheduler, seed: seed0, count,
+    sampler: e.sampler, scheduler: e.scheduler, speed: speedOf(e), seed: seed0, count,
     ref: refActive() ? { upload: activeRef(), denoise: S.denoise, mode: S.engine === "klein" ? S.kleinRefMode : "img2img", fromChar: charRefOn(),
       extra: extraRefsActive().length } : null,
     ipa: ipaActive() ? { mode: S.ipaMode, weight: S.ipaWeight } : null,
@@ -1175,17 +1270,18 @@ async function queueBatch(eng, batch, day) {
     }
     const keepSize = [S.w, S.h];
     if (cell.size) [S.w, S.h] = cell.size;   // this shot's own portrait / landscape size, for this one picture only
-    let graph;
-    try { ({ graph } = buildGraph(cell.lora, cell.seed, prefix, { prompt: cell.prompt, prev, newLook: batch.newLook, eng, extraLoras: cell.mix, duo: true })); }
-    finally { [S.w, S.h] = keepSize; }
     try {
+      let graph;
+      try { ({ graph } = buildGraph(cell.lora, cell.seed, prefix, { prompt: cell.prompt, prev, newLook: batch.newLook, eng, extraLoras: cell.mix, duo: true })); }
+      finally { [S.w, S.h] = keepSize; }
       const res = await post("/prompt", { prompt: graph, client_id: clientId });
       cell.pid = res.prompt_id;
       jobs.set(res.prompt_id, { batchId: batch.id, idx });
     } catch (err) {
       cell.status = "error"; cell.error = nodeErrorText(err.body) || err.message;
       updateCell(batch, idx);
-      if (idx === 0) { toast(`ComfyUI rejected the job (${stem(batch.model)}):\n` + cell.error); for (let j = 1; j < batch.cells.length; j++) { batch.cells[j].status = "error"; batch.cells[j].error = "Skipped"; updateCell(batch, j); } break; }
+      if (err.refused) toast(cell.error);
+      else if (idx === 0) { toast(`Kōbō couldn't start the job (${stem(batch.model)}):\n` + cell.error); for (let j = 1; j < batch.cells.length; j++) { batch.cells[j].status = "error"; batch.cells[j].error = "Skipped"; updateCell(batch, j); } break; }
     }
   }
 }
@@ -1241,7 +1337,7 @@ function renderResults() {
     box.append(el("div", { class: "batch", id: "b-" + b.id },
       el("div", { class: "bh" },
         el("b", { text: new Date(b.id).toLocaleString() }),
-        el("span", { class: "meta", text: `${ENGINE_LABEL[b.engine] || b.engine} · ${stem(b.model)} · ${b.w}×${b.h} · ${b.steps} steps · CFG ${b.cfg} · ${b.engine === "klein" ? b.sampler : b.sampler + "/" + b.scheduler} · seed ${b.seed}${refLabel(b.ref)}${b.ipa ? ` · IP-Adapter ${b.ipa.mode} ${b.ipa.weight}` : ""}${b.snap ? ` · SnapRef ${b.snap.mode} ${b.snap.weight}` : ""}${b.face ? ` · face kept${b.face === true ? "" : " " + b.face}` : ""}${b.pose ? ` · pose from sketch ${b.pose.strength}` : ""}${b.seq ? ` · 🎞 sequence${b.seq.carry ? ", look of frame 1 kept" : ""}${b.cols[0].lora ? " · " + stem(b.cols[0].lora) : ""}` : ""}${b.charName ? " · 👤 " + b.charName : ""}` }),
+        el("span", { class: "meta", text: `${ENGINE_LABEL[b.engine] || b.engine} · ${stem(b.model)} · ${b.w}×${b.h} · ${b.steps} steps${speedText(b)} · CFG ${b.cfg} · ${b.engine === "klein" ? b.sampler : b.sampler + "/" + b.scheduler} · seed ${b.seed}${refLabel(b.ref)}${b.ipa ? ` · IP-Adapter ${b.ipa.mode} ${b.ipa.weight}` : ""}${b.snap ? ` · SnapRef ${b.snap.mode} ${b.snap.weight}` : ""}${b.face ? ` · face kept${b.face === true ? "" : " " + b.face}` : ""}${b.pose ? ` · pose from sketch ${b.pose.strength}` : ""}${b.seq ? ` · 🎞 sequence${b.seq.carry ? ", look of frame 1 kept" : ""}${b.cols[0].lora ? " · " + stem(b.cols[0].lora) : ""}` : ""}${b.charName ? " · 👤 " + b.charName : ""}` }),
         ...(b.story || b.game || b.chat || b.manga ? [] : [el("span", { class: "shsum", text: `${n} column${n > 1 ? "s" : ""} × ${b.cells.length / n} seed${b.cells.length / n > 1 ? "s" : ""} = ${b.cells.length} image${b.cells.length > 1 ? "s" : ""}` })]),
         ...batchButtons(b),
         el("span", { class: "p", text: b.prompt, title: b.prompt })),
@@ -1300,7 +1396,7 @@ function renderStage() {
   const go = (d) => { stageBatch = batches[pos + d].id; stageCell = null; renderStage(); };
   box.style.setProperty("--ar", `${b.w}/${b.h}`);
   box.append(el("div", { class: "stview" }, main, strip), el("div", { class: "stbar" },
-    el("span", { class: "meta", text: `${stem(b.model)} · ${b.w}×${b.h} · ${b.steps} steps · CFG ${b.cfg} · seed ${c.seed}`, title: b.prompt }),
+    el("span", { class: "meta", text: `${stem(b.model)} · ${b.w}×${b.h} · ${b.steps} steps${speedText(b)} · CFG ${b.cfg} · seed ${c.seed}`, title: b.prompt }),
     el("span", { class: "bpos" },
       el("button", { class: "iconbtn", text: "‹", "aria-label": "Newer batch", title: "Newer batch", disabled: pos === 0 ? "" : null, onclick: () => go(-1) }),
       `Batch ${pos + 1} of ${batches.length}`,
@@ -1336,7 +1432,7 @@ function updateProgress() {
 
 function reuse(b) {
   S.engine = b.engine; const e = E();
-  Object.assign(e, { model: b.model, steps: b.steps, cfg: b.cfg, sampler: b.sampler, scheduler: b.scheduler });
+  Object.assign(e, { model: b.model, speed: b.speed, steps: b.steps, cfg: b.cfg, sampler: b.sampler, scheduler: b.scheduler });
   Object.assign(S, { prompt: b.prompt, w: b.w, h: b.h, seed: b.seed, count: b.count, baseline: b.cols.some(c => !c.lora) });
   const ch = b.charId && chars.find(x => x.id === b.charId);
   S.charId = ch ? ch.id : "";
@@ -1380,7 +1476,7 @@ let ws, wsTries = 0;
 function connect() {
   ws = new WebSocket(`${location.protocol === "https:" ? "wss" : "ws"}://${location.host}/ws?clientId=${encodeURIComponent(clientId)}`);
   ws.binaryType = "arraybuffer";
-  ws.onopen = () => { wsTries = 0; $("dot").classList.add("on"); $("conn").textContent = "Connected to ComfyUI"; for (const pid of [...jobs.keys()]) fetchHistory(pid); };
+  ws.onopen = () => { wsTries = 0; $("dot").classList.add("on"); $("conn").textContent = "Connected"; for (const pid of [...jobs.keys()]) fetchHistory(pid); };
   ws.onclose = () => { $("dot").classList.remove("on"); $("conn").textContent = "Disconnected — retrying…"; setTimeout(connect, Math.min(10000, 1000 * ++wsTries)); };
   ws.onmessage = (ev) => {
     if (typeof ev.data !== "string") return onBinary(ev.data);
@@ -1456,8 +1552,8 @@ function showLb() {
       lists.faceFix && lists.sdpose.length ? el("button", { class: "btn sm", text: "Fix face", title: "Redraw the face at full size with this picture's own model, LoRAs and prompt, then paste it back (about a minute)", onclick: (ev) => fixFace(ev.currentTarget) }) : null,
       el("button", { class: "btn sm", text: "⤢ Upscale 4×", title: "Real-ESRGAN 4× upscale (about a minute)", onclick: (ev) => runImageTool("upscale", ev.currentTarget) }),
       lists.usdu && lists.upscale.length ? el("button", { class: "btn sm", text: "Upscale + redraw", title: "2× bigger, then redrawn in tiles with this picture's own model, LoRAs and prompt for real new detail (a few minutes)", onclick: (ev) => redrawUpscale(ev.currentTarget) }) : null,
-      el("button", { class: "btn sm", text: "Remove background", title: "BiRefNet cut-out with a transparent background", onclick: (ev) => runImageTool("cutout", ev.currentTarget) }),
-      el("button", { class: "btn sm", text: "Make 3D", title: "Open this image in the 3D tab", onclick: () => { $("lb").classList.remove("on"); set3dSource({ name: it.image.filename, subfolder: it.image.subfolder || "", type: it.image.type || "output" }); showTab("3d"); } }),
+      edition.engines && !lists.bgRemoval.length ? null : el("button", { class: "btn sm", text: "Remove background", title: "BiRefNet cut-out with a transparent background", onclick: (ev) => runImageTool("cutout", ev.currentTarget) }),
+      (edition.off || []).includes("3d") ? null : el("button", { class: "btn sm", text: "Make 3D", title: "Open this image in the 3D tab", onclick: () => { $("lb").classList.remove("on"); set3dSource({ name: it.image.filename, subfolder: it.image.subfolder || "", type: it.image.type || "output" }); showTab("3d"); } }),
       el("button", { class: "btn sm", text: "Info", title: "How this image was made: model, LoRAs, prompt and settings", onclick: () => { $("lb").classList.remove("on"); showTab("info"); loadInfo({ filename: it.image.filename, subfolder: it.image.subfolder || "", type: it.image.type || "output" }); } })));
 }
 
@@ -1535,7 +1631,7 @@ function savedParts(saved) {
   const g = {}, vae = dec.inputs.vae;
   const copy = (ref) => { if (Array.isArray(ref) && saved[ref[0]] && !g[ref[0]]) { g[ref[0]] = saved[ref[0]]; Object.values(saved[ref[0]].inputs).forEach(copy); } };
   [model, negative, pos.inputs.clip, vae].forEach(copy);
-  return { g, ks, model, negative, vae, clip: pos.inputs.clip, text: flatCouple(pos.inputs.text).replace(FACE_PANEL_TAG, "") };
+  return { g, ks, model, negative, vae, clip: pos.inputs.clip, text: childSafe(flatCouple(pos.inputs.text).replace(FACE_PANEL_TAG, "")) };
 }
 const loadSaved = (im) => ({ class_type: "LoadImage", inputs: { image: `${im.subfolder ? im.subfolder + "/" : ""}${im.filename} [${im.type === "input" ? "input" : "output"}]` } });
 function faceFixGraph(im, saved) {
@@ -1859,7 +1955,7 @@ async function analyzeRef(file, { upload = true, quiet = false } = {}) {
     describeRef("anima");   // Anima's box gets its sentences without a click
   } catch (err) {
     const downloading = /downloading the image tagger \(/i.test(err.message);
-    if (!quiet) toast(ROUTE_MISSING.test(err.message) ? "The tagger isn't loaded — restart ComfyUI once."
+    if (!quiet) toast(ROUTE_MISSING.test(err.message) ? "The tagger isn't loaded — restart Kōbō once."
       : downloading ? err.message : "Tagging failed: " + err.message, downloading);
   } finally {
     $("dropText").textContent = "Drop or paste another image to replace";
@@ -1867,7 +1963,7 @@ async function analyzeRef(file, { upload = true, quiet = false } = {}) {
 }
 
 // ---------- reference image as a starting point ----------
-// The image goes into ComfyUI's input/lora-lab folder so LoadImage can read it.
+// The image goes into the input/lora-lab folder so LoadImage can read it.
 async function uploadRef(file) {
   const ext = ((/\.(png|jpe?g|webp|bmp|gif)$/i.exec(file.name || "") || [".png"])[0]).toLowerCase();
   const fd = new FormData();
@@ -1916,7 +2012,7 @@ function renderRefGen() {
   b.style.display = shape && (shape.w !== S.w || shape.h !== S.h) ? "" : "none";
   if (shape) b.textContent = `Match the image's shape (${shape.w} × ${shape.h})`;
 }
-// After a reload, bring back the last reference image from ComfyUI's input folder.
+// After a reload, bring back the last reference image from the input folder.
 async function showStoredRef() {
   const r = S.refUpload;
   if (!r) return;
@@ -1931,7 +2027,7 @@ $("useRef").onchange = () => { S.useRef = $("useRef").checked; save(); renderRef
 $("denoise").addEventListener("input", () => { S.denoise = Number($("denoise").value); $("denoiseV").textContent = S.denoise.toFixed(2); save(); });
 $("kleinRefMode").onchange = () => { S.kleinRefMode = $("kleinRefMode").value; save(); renderRefGen(); };
 
-// Extra Klein reference slots (uploaded to ComfyUI's input/lora-lab like the main reference).
+// Extra Klein reference slots (uploaded to input/lora-lab like the main reference).
 let extraSlot = 0;
 function renderExtraRefs() {
   const box = $("extraRefs"); box.innerHTML = "";
@@ -2020,7 +2116,7 @@ $("refShape").onclick = matchRefShape;
 // A missing server route shows up as 404 or 405 depending on which static route catches it.
 const ROUTE_MISSING = /not found|method not allowed/i;
 const dolphinError = (err) => ROUTE_MISSING.test(err.message)
-  ? "The prompt writer isn't loaded — restart ComfyUI once." : "Prompt writer: " + err.message;
+  ? "The prompt writer isn't loaded — restart Kōbō once." : "Prompt writer: " + err.message;
 const dolphinTarget = () => S.engine === "sdxl" ? (qualityKey("sdxl", E().model) === "pony" ? "pony" : "illustrious") : S.engine;
 async function askDolphin(idea, target, newLook, nude, notes = "") {
   const ch = activeChar();
@@ -2623,7 +2719,7 @@ function renderTagModels(avail) {
     if (avail) {
       cb.disabled = !avail[cb.value];
       cb.parentElement.title = avail[cb.value] ? "" : (cb.value === "joycaption"
-        ? "Not installed: add the joycaption-beta-one model to Ollama" : "Model files not found in ComfyUI's models folder");
+        ? "Not installed: add the joycaption-beta-one model to Ollama" : "Model files not found in the models folder");
     }
   }
 }
@@ -2650,7 +2746,7 @@ $("refClear").onclick = () => {
 };
 
 // ---------- tag library ----------
-// Stored on the ComfyUI machine, so every window and device shares one library.
+// Stored on the Kōbō PC, so every window and device shares one library.
 const LIB_ALL = "All";
 let lib = null, libCat = store.get("libCat", LIB_ALL), libEditing = false, libSynced = false, libSaveTimer = null;
 let libSort = null, libSorting = false;   // libSort: category name -> pasted tags waiting in the preview
@@ -2859,7 +2955,7 @@ $("prompt").addEventListener("input", () => { clearTimeout(libPromptTimer); libP
 document.addEventListener("visibilitychange", () => { if (!document.hidden && !libEditing && !libSaveTimer) loadLibrary(); });
 
 // ---------- tag finder ----------
-// Related booru tags for a main tag, from the TagFinder app; the ComfyUI server does the searching.
+// Related booru tags for a main tag, from the TagFinder app; the server does the searching.
 // sfw=1 (General workspace) makes the server use safe ratings and skip adult-only sites.
 let tfSites = [], tfResults = [], tfView = null;
 const tfQuery = (o) => new URLSearchParams({ ...o, sfw: mode === "general" ? "1" : "0" }).toString();
@@ -3120,7 +3216,7 @@ document.addEventListener("focusout", (ev) => { if (ev.target === acField) acClo
 document.addEventListener("scroll", (ev) => { if (acField && ev.target !== acBox) acClose(); }, true);
 
 // ---------- characters ----------
-// Stored on the ComfyUI machine (shared by every device). The active character's tags go before the prompt,
+// Stored on the Kōbō PC (shared by every device). The active character's tags go before the prompt,
 // their LoRAs are stacked under every column's LoRA, and their reference image can replace the panel's.
 let chars = [], charsLoaded = false, editId = store.get("charEdit", null), lastCharField = null, tab = store.get("tab", "results");
 const charSaveTimers = {};
@@ -3140,6 +3236,7 @@ const charRouteError = (err, what) => ROUTE_MISSING.test(err.message) ? "Restart
 
 function showTab(t) {
   if (tab === "chat" && t !== "chat") leaveChat();   // learn from what was said
+  if ((edition.off || []).includes(t)) t = "results";
   tab = ["chars", "3d", "train", "images", "info", "game", "novel", "chat", "manga", "workflow", "share"].includes(t) || (t === "story" && mode === "story") ? t : "results"; store.set("tab", tab);
   document.body.dataset.tab = tab;
   for (const b of document.querySelectorAll("button[data-tab]")) b.classList.toggle("on", b.dataset.tab === tab);
@@ -3230,7 +3327,7 @@ document.addEventListener("keydown", (ev) => { if (ev.key === "Escape" && !$("mo
 // ---------- 🔍 image info: how a picture was made ----------
 // The server (imageinfo.py) reads what the app left in the file; this shows it, says which models and LoRAs are installed
 // here, and can load it all into Image Generation. 🏷 Find tags runs the image tagger for pictures with nothing in them.
-let info = null, infoSrc = null;   // infoSrc: the dropped File, or { filename, subfolder, type } of an image ComfyUI has
+let info = null, infoSrc = null;   // infoSrc: the dropped File, or { filename, subfolder, type } of an image Kōbō has
 const fileKey = (n) => stem(n).toLowerCase().replace(/[\s_.-]+/g, "");
 const localFile = (name, pool) => { const k = fileKey((name || "").replace(/\s*\([^)]*\)$/, "")); return k ? pool.find(n => fileKey(n) === k) || null : null; };
 const modelPool = () => [...lists.checkpoints, ...lists.diffusion_models, ...lists.unet, ...lists.unet_gguf];
@@ -3273,10 +3370,10 @@ function renderInfo() {
     el("b", { text: m.name || "(name not saved)" }), el("span", { class: "hint", text: [m.kind, m.hash && "hash " + m.hash, m.loader].filter(Boolean).join(" · ") }),
     el("span", { class: "grow" }), /online/.test(m.kind) ? null : have(localFile(m.name, modelPool()))))));
   out.push(...sec("LoRAs", info.loras.length ? info.loras.map(l => el("div", { class: "iirow" },
-    el("b", { text: l.name }), el("span", { class: "hint", text: "strength " + l.strength }), el("span", { class: "grow" }), have(localFile(l.name, lists.loras))))
+    el("b", { text: l.name }), el("span", { class: "hint", text: "strength " + l.strength }), el("span", { class: "grow" }), have(localFile(l.name, [...lists.loras, ...(lists.speed || [])]))))
     : el("div", { class: "hint", text: info.found ? "None used." : "Unknown." })));
   if (info.prompt) out.push(...sec("Prompt", box(info.prompt), el("div", { class: "iibar" }, copy(info.prompt))));
-  if (info.characters.length) out.push(...sec(info.software.some(s => /ComfyUI/.test(s)) ? "Text boxes" : "Character prompts", info.characters.map(box)));
+  if (info.characters.length) out.push(...sec(info.software.some(s => /ComfyUI|Kōbō/.test(s)) ? "Text boxes" : "Character prompts", info.characters.map(box)));
   if (info.negative) out.push(...sec("Negative prompt", box(info.negative), el("div", { class: "iibar" }, copy(info.negative))));
   const kv = Object.entries(info.settings);
   if (kv.length) out.push(...sec("Settings", el("dl", { class: "iikv" }, kv.flatMap(([k, v]) => [el("dt", { text: k }), el("dd", { text: String(v) })]))));
@@ -3313,7 +3410,8 @@ async function infoTags(btn) {
 function applyInfo() {
   const a = info.apply, model = info.models.map(m => localFile(m.name, modelPool())).find(Boolean), eng = model && engineOf(model);
   if (eng) { S.engine = eng; setModel(E(), model); }
-  const e = E();
+  const e = E(), loras = info.loras.filter(l => !localFile(l.name, lists.speed || []));
+  setSpeed(e, loras.length < info.loras.length ? "fast" : a.speed || "best");
   if (a.settings) {
     if (a.steps) e.steps = Number(a.steps);
     if (a.cfg) e.cfg = Number(a.cfg);
@@ -3329,12 +3427,12 @@ function applyInfo() {
   }
   const missing = [];
   for (const n of lists.loras) loraState(n).on = false;
-  for (const l of info.loras) {
+  for (const l of loras) {
     const f = localFile(l.name, lists.loras);
     if (f) Object.assign(loraState(f), { on: true, strength: Number(l.strength) || 1 }); else missing.push(l.name);
   }
-  if (info.loras.length > missing.length) E().noLora = false;
-  if (info.loras.length - missing.length > 1) S.loraMix = true;
+  if (loras.length > missing.length) E().noLora = false;
+  if (loras.length - missing.length > 1) S.loraMix = true;
   save(); renderSettings(); showTab("results");
   const where = model ? `on ${stem(model)}` : `on ${ENGINE_LABEL[S.engine]} (the model it used isn't installed)`;
   toast(`Settings loaded ${where}` + (missing.length ? `\nLoRAs not installed: ${missing.join(", ")}` : ""), !missing.length && !!model);
@@ -3355,7 +3453,7 @@ $("iiDrop").addEventListener("drop", async (ev) => {
 });
 
 // ---------- train a LoRA ----------
-// Datasets live in input/lora-training/<name> on the ComfyUI machine. The server builds the training graph (settings
+// Datasets live in input/lora-training/<name> on the Kōbō PC. The server builds the training graph (settings
 // measured on this GPU), checks every image with the tagger first and writes the finished LoRA's training metadata.
 const TRAIN_SPEED = { sd15: 1.2, sdxl: 5.3, anima: 4.8 };   // seconds per step measured on this 6 GB GPU (Anima at 768 px)
 const TRAIN_KINDS = {
@@ -3733,10 +3831,10 @@ $("learnSteps").addEventListener("input", () => { $("learnSteps").dataset.touche
 $("learnGo").onclick = startLearn;
 $("learnCkpt").addEventListener("change", () => { const c = editChar(); if (c) $("learnSwitch").checked = c.engine !== learnFamily(); renderLearn(); });
 
-// ---------- image -> 3D (ComfyUI's built-in Hunyuan3D nodes) ----------
+// ---------- image -> 3D (Hunyuan3D, not in the engine yet) ----------
 // The checkpoint lives in models/checkpoints (we use a 3d/ subfolder) and is loaded with ImageOnlyCheckpointLoader.
 function is3dCheckpoint(n) { return /hunyuan.?3d/i.test(n || "") || /^3d[\\/]/i.test(n || ""); }
-// Based on ComfyUI's official Hunyuan3D 2.0 / 2.1 templates (2.0's note recommends CFG 4–8).
+// Hunyuan3D 2.0 / 2.1; 2.0 recommends CFG 4–8.
 const M3_DEFAULTS = {
   v20: { steps: 20, cfg: 6, latent: 3072, crop: "none" },
   v21: { steps: 30, cfg: 5, latent: 4096, crop: "center" },
@@ -4244,9 +4342,8 @@ function renderFaceLock(ch) {
   else if (on && support === "ipa") text = `${ch.name}'s face is copied from the reference image (IP-Adapter). Works best when the reference shows the face clearly.`;
   else if (on && support === "klein") text = `Klein copies ${ch.name}'s face from the reference image.`;
   else if (on && support === "panel") text = `Anima draws ${ch.name} beside the reference image and keeps only the new picture, so each image takes about twice as long. Hair, face and eyes carry over well; small marks can still vary.`;
-  else if (on && S.engine === "anima") text = `Keep face on Anima is paused while the Reference image or a sketch pose is in use.`;
-  else if (on && S.engine === "sdxl") text = "Keeping the face on SDXL needs the IP-Adapter node pack with ip-adapter-plus-face_sdxl_vit-h and a ViT-H CLIP vision model.";
-  else if (on) text = `${ENGINE_LABEL[S.engine]} can't copy a face from an image, so only ${ch.name}'s tags are used and the face will vary between images. Use an SDXL model (Illustrious, NoobAI, Pony) or Klein to keep it the same.`;
+  else if (on && S.engine === "anima" && lists.panel) text = `Keep face on Anima is paused while the Reference image or a sketch pose is in use.`;
+  else if (on) text = `Keeping the same face isn't in Kōbō yet, so only ${ch.name}'s tags are used and the face will vary between images.`;
   note.textContent = text; note.style.display = text ? "" : "none";
   $("faceWrap").style.display = ch.ref && on && support === "ipa" ? "" : "none";
   $("faceWeight").value = S.faceWeight; $("faceWeightV").textContent = Number(S.faceWeight).toFixed(2);
@@ -4556,7 +4653,7 @@ $("charAutoTag").onclick = () => { const c = editChar(); if (c) autoTagChar(c); 
 function settingsSnapshot() {
   const e = E();
   return { engine: S.engine, model: e.model, te: e.te, avae: e.avae, vae: e.vae, clipSkip: e.clipSkip, steps: e.steps, cfg: e.cfg,
-    sampler: e.sampler, scheduler: e.scheduler, size: S.size, w: S.w, h: S.h, denoise: S.denoise, kleinRefMode: S.kleinRefMode,
+    sampler: e.sampler, scheduler: e.scheduler, speed: e.speed, size: S.size, w: S.w, h: S.h, denoise: S.denoise, kleinRefMode: S.kleinRefMode,
     charUse: Object.assign({}, S.charUse),
     loras: selectedLoras().map(n => ({ name: n, strength: loraStrength(n) })) };
 }
@@ -4569,6 +4666,7 @@ function rememberForChar() {
 function restoreSettings(st) {
   if (st.engine in ENGINE_DEFAULTS) S.engine = st.engine;
   const e = E();
+  e.speed = st.speed;
   for (const k of ["model", "te", "avae", "vae", "clipSkip", "steps", "cfg", "sampler", "scheduler"]) if (st[k] != null) e[k] = st[k];
   for (const k of ["size", "w", "h", "denoise", "kleinRefMode"]) if (st[k] != null) S[k] = st[k];
   if (st.charUse) S.charUse = Object.assign({}, S.charUse, st.charUse);
@@ -4600,7 +4698,7 @@ document.addEventListener("visibilitychange", () => {
 
 // ---------- stories (Story workspace) ----------
 // The prompt writer plans a story (title, cover, chapter outline, then each chapter's scenes) and it is saved on the
-// ComfyUI machine (user/default/lora-lab-stories). Every scene is drawn with the story's character, the Model panel's
+// Kōbō PC (user/default/lora-lab-stories). Every scene is drawn with the story's character, the Model panel's
 // model and ticked LoRAs; finished images go into the story file, never into the character's gallery.
 let stories = [], storyCur = null, storyWriting = false, storySaveTimer = null;
 const STORY_LEVEL_LABEL = { safe: "General", spicy: "Explicit 18+", nude: "Nude 18+", strip: "Dressed → nude 18+" };
@@ -4810,19 +4908,20 @@ async function drawStory(onlyScene) {
   if (!todo.length) return toast("Every scene already has its images. Use ↻ on a scene for another version.", true);
   const day = new Date().toISOString().slice(0, 10);
   const batch = { id: Date.now(), engine: S.engine, model: e.model, prompt: `📖 ${s.title}`, story: { id: s.id, title: s.title }, w: 832, h: 1216,
-    steps: e.steps, cfg: e.cfg, sampler: e.sampler, scheduler: e.scheduler, seed: 0, count: 1, mode,
+    steps: e.steps, cfg: e.cfg, sampler: e.sampler, scheduler: e.scheduler, speed: speedOf(e), seed: 0, count: 1, mode,
     cols: Array.from({ length: Math.min(6, todo.length) }, () => ({ lora: null })), cells: [] };
   for (const x of todo) batch.cells.push({ lora: null, status: "queued", seed: rand(), story: { scene: x.sc.id, label: x.ch.cover ? "Cover" : `${x.ci}.${x.si + 1}` } });
   batches.unshift(batch);
   renderResults(); renderStoryView();
   for (const [idx, cell] of batch.cells.entries()) {
-    const graph = storyGraph(s, todo[idx], cast, cell.seed, `LoRA-Lab/stories/${safe(s.title)}/${S.engine}`);
     try {
+      const graph = storyGraph(s, todo[idx], cast, cell.seed, `LoRA-Lab/stories/${safe(s.title)}/${S.engine}`);
       const res = await post("/prompt", { prompt: graph, client_id: clientId });
       cell.pid = res.prompt_id; jobs.set(res.prompt_id, { batchId: batch.id, idx });
     } catch (err) {
       cell.status = "error"; cell.error = nodeErrorText(err.body) || err.message;
-      if (idx === 0) { toast("ComfyUI rejected the job:\n" + cell.error); batch.cells.forEach((c, j) => { if (j) { c.status = "error"; c.error = "Skipped"; } }); break; }
+      if (err.refused) toast(cell.error);
+      else if (idx === 0) { toast("Kōbō couldn't start the job:\n" + cell.error); batch.cells.forEach((c, j) => { if (j) { c.status = "error"; c.error = "Skipped"; } }); break; }
     }
   }
   saveBatches(); updateProgress(); renderStoryView();
@@ -4998,7 +5097,7 @@ $("stIdea").addEventListener("keydown", (ev) => { if (ev.key === "Enter") $("stI
 
 // ---------- game story ----------
 // The script of a game, text only: six parts, each written by the prompt writer with the other parts as context and
-// shown as Markdown you can edit. Saved on the ComfyUI PC (user/default/lora-lab-games). Writing goes on in the
+// shown as Markdown you can edit. Saved on the Kōbō PC (user/default/lora-lab-games). Writing goes on in the
 // background when you leave the game, so the game being written stays one object (gameJob.g) until it's done.
 const GAME_PARTS = [["overview", "Overview"], ["world", "World"], ["characters", "Characters"], ["plot", "Main story"], ["quests", "Quests"], ["dialogue", "Dialogue"]];
 let games = [], gameCur = null, gameJob = null, gameSaveTimer = null;   // gameJob: { g, key, note, stop } while the writer is busy
@@ -5228,7 +5327,7 @@ $("gmWrite").onclick = newGame;
 // 3-6 panels (shot, who is in it, the picture, narration, dialogue); every panel gets a tag prompt from the prompt writer
 // and is drawn with the model and  on the right. The page is put together here: a panel layout, each picture
 // cropped into its panel and the words lettered in speech bubbles you can drag. Downloads as PNG pages, PDF or CBZ.
-// Saved on the ComfyUI PC (user/default/lora-lab-manga); panel pictures only change through /manga/image and /manga/drop.
+// Saved on the Kōbō PC (user/default/lora-lab-manga); panel pictures only change through /manga/image and /manga/drop.
 let mangas = [], mangaCur = null, mangaJob = null, mangaSaveTimer = null;   // mangaJob: { m, note, stop } while the writer is busy
 const MG_W = 1000, MG_H = 1414, MG_M = 44, MG_G = 14;   // page, margin and gutter in page units (B5 proportions)
 // Panel layouts per panel count, in reading order, as [x, y, w, h] of the page inside its margins (left to right;
@@ -5577,19 +5676,20 @@ async function drawManga(m, key, page) {
   if (!todo.length) return toast(key ? "Write what happens in the panel first." : "Every panel already has a picture. Use ↻ on a panel for another version.", true);
   await post("/lora-lab/llm/unload", {}).catch(() => {});   // the writer would otherwise share the GPU with the pictures
   const batch = { id: Date.now(), engine: S.engine, model: e.model, prompt: `📚 ${m.title}`, manga: { id: m.id, title: m.title }, w: 1024, h: 1024,
-    steps: e.steps, cfg: e.cfg, sampler: e.sampler, scheduler: e.scheduler, seed: 0, count: 1, mode,
+    steps: e.steps, cfg: e.cfg, sampler: e.sampler, scheduler: e.scheduler, speed: speedOf(e), seed: 0, count: 1, mode,
     cols: Array.from({ length: Math.min(6, todo.length) }, () => ({ lora: null })), cells: [] };
   for (const t of todo) batch.cells.push({ lora: null, status: "queued", seed: rand(), manga: { key: t.p.key, label: t.label } });
   batches.unshift(batch);
   renderResults();
   for (const [idx, cell] of batch.cells.entries()) {
-    const graph = mgGraph(m, todo[idx].p, cell.seed, mgSize(todo[idx].r), `LoRA-Lab/manga/${safe(m.title)}`);
     try {
+      const graph = mgGraph(m, todo[idx].p, cell.seed, mgSize(todo[idx].r), `LoRA-Lab/manga/${safe(m.title)}`);
       const res = await post("/prompt", { prompt: graph, client_id: clientId });
       cell.pid = res.prompt_id; jobs.set(res.prompt_id, { batchId: batch.id, idx });
     } catch (err) {
       cell.status = "error"; cell.error = nodeErrorText(err.body) || err.message;
-      if (idx === 0) { toast("ComfyUI rejected the job:\n" + cell.error); batch.cells.forEach((x, j) => { if (j) { x.status = "error"; x.error = "Skipped"; } }); break; }
+      if (err.refused) toast(cell.error);
+      else if (idx === 0) { toast("Kōbō couldn't start the job:\n" + cell.error); batch.cells.forEach((x, j) => { if (j) { x.status = "error"; x.error = "Skipped"; } }); break; }
     }
   }
   saveBatches(); updateProgress();
@@ -5814,7 +5914,7 @@ $("mgWrite").onclick = newManga;
 // ---------- novel ----------
 // A novel, text only: the writer plans it first (premise, characters, setting, a line or two per chapter), then writes
 // the chapters one by one, each with the plan and the end of the chapter before it. Everything is a text box you can
-// edit. Saved on the ComfyUI PC (user/default/lora-lab-novels). Writing goes on in the background when you leave the
+// edit. Saved on the Kōbō PC (user/default/lora-lab-novels). Writing goes on in the background when you leave the
 // novel, so the novel being written stays one object (novelJob.n) until it's done.
 let novels = [], novelCur = null, novelJob = null, novelSaveTimer = null;   // novelJob: { n, key, note, stop } while the writer is busy
 const NOVEL_WORDS = { short: 1200, medium: 1600, long: 2000 };
@@ -5981,7 +6081,7 @@ $("nvWrite").onclick = newNovel;
 // call you, and optionally one of your characters for their picture, look and memory) and any number of chats. The
 // writer learns from the chats: new messages are folded into "What they remember" (when you leave a chat, start a new
 // one, every CHAT_LEARN_EVERY messages, or with 🧠 Learn now), and every chat starts from that memory. Saved on the
-// ComfyUI PC (user/default/lora-lab-chat); the server adds the messages, the page only edits the sheet.
+// Kōbō PC (user/default/lora-lab-chat); the server adds the messages, the page only edits the sheet.
 let chatChars = [], chatCur = null, chatOpen = "", chatJob = null, chatLearning = "", chatSaveTimer = null;   // chatJob: { c, chat, ctrl, text }
 const CHAT_LEARN_EVERY = 20;
 const chatError = (err, what) => ROUTE_MISSING.test(err.message) ? "Restart Kōbō once to enable Chat." : `${what}: ${err.message}`;
@@ -6341,19 +6441,20 @@ async function drawChatStory(c, chat, only) {
   const [w, h] = CHAT_STORY_SIZE;
   await post("/lora-lab/llm/unload", {}).catch(() => {});   // the chat and prompt writer would otherwise share the GPU with the pictures
   const batch = { id: Date.now(), engine: S.engine, model: e.model, prompt: `💬 ${c.name}: ${chat.title}`, chat: { id: c.id, chat: chat.id, name: c.name }, w, h,
-    steps: e.steps, cfg: e.cfg, sampler: e.sampler, scheduler: e.scheduler, seed: 0, count: 1, mode,
+    steps: e.steps, cfg: e.cfg, sampler: e.sampler, scheduler: e.scheduler, speed: speedOf(e), seed: 0, count: 1, mode,
     cols: Array.from({ length: Math.min(6, todo.length) }, () => ({ lora: null })), cells: [] };
   for (const s of todo) batch.cells.push({ lora: null, status: "queued", seed: rand(), chat: { key: s.key, label: `Scene ${st.scenes.indexOf(s) + 1}` } });
   batches.unshift(batch);
   renderResults(); renderChatStory();
   for (const [idx, cell] of batch.cells.entries()) {
-    const graph = chatStoryGraph(c, chat, todo[idx], cell.seed, `LoRA-Lab/chats/${safe(c.name)}/${safe(chat.title)}`);
     try {
+      const graph = chatStoryGraph(c, chat, todo[idx], cell.seed, `LoRA-Lab/chats/${safe(c.name)}/${safe(chat.title)}`);
       const res = await post("/prompt", { prompt: graph, client_id: clientId });
       cell.pid = res.prompt_id; jobs.set(res.prompt_id, { batchId: batch.id, idx });
     } catch (err) {
       cell.status = "error"; cell.error = nodeErrorText(err.body) || err.message;
-      if (idx === 0) { toast("ComfyUI rejected the job:\n" + cell.error); batch.cells.forEach((x, j) => { if (j) { x.status = "error"; x.error = "Skipped"; } }); break; }
+      if (err.refused) toast(cell.error);
+      else if (idx === 0) { toast("Kōbō couldn't start the job:\n" + cell.error); batch.cells.forEach((x, j) => { if (j) { x.status = "error"; x.error = "Skipped"; } }); break; }
     }
   }
   saveBatches(); updateProgress(); renderChatStory();
@@ -6552,19 +6653,20 @@ async function drawGameArt(g, only) {
   const todo = (g.art || []).filter(a => a.prompt.trim() && (only ? a.key === only : !a.images.length && !gameArtPending(g.id, a.key)));
   if (!todo.length) return toast(only ? "Write its prompt first (✍)." : "Every picture with a prompt already has an image. Use ↻ on a picture for another version.", true);
   const batch = { id: Date.now(), engine: S.engine, model: e.model, prompt: `🎮 ${g.title}`, game: { id: g.id, title: g.title }, w: GAME_ART_SIZE[todo[0].kind][0], h: GAME_ART_SIZE[todo[0].kind][1],
-    steps: e.steps, cfg: e.cfg, sampler: e.sampler, scheduler: e.scheduler, seed: 0, count: 1, mode,
+    steps: e.steps, cfg: e.cfg, sampler: e.sampler, scheduler: e.scheduler, speed: speedOf(e), seed: 0, count: 1, mode,
     cols: Array.from({ length: Math.min(6, todo.length) }, () => ({ lora: null })), cells: [] };
   for (const a of todo) batch.cells.push({ lora: null, status: "queued", seed: rand(), game: { key: a.key, label: a.name } });
   batches.unshift(batch);
   renderResults(); renderGameArt();
   for (const [idx, cell] of batch.cells.entries()) {
-    const a = todo[idx], graph = gameGraph(g, a, cell.seed, `LoRA-Lab/games/${safe(g.title)}/${a.kind}`);
     try {
+      const a = todo[idx], graph = gameGraph(g, a, cell.seed, `LoRA-Lab/games/${safe(g.title)}/${a.kind}`);
       const res = await post("/prompt", { prompt: graph, client_id: clientId });
       cell.pid = res.prompt_id; jobs.set(res.prompt_id, { batchId: batch.id, idx });
     } catch (err) {
       cell.status = "error"; cell.error = nodeErrorText(err.body) || err.message;
-      if (idx === 0) { toast("ComfyUI rejected the job:\n" + cell.error); batch.cells.forEach((c, j) => { if (j) { c.status = "error"; c.error = "Skipped"; } }); break; }
+      if (err.refused) toast(cell.error);
+      else if (idx === 0) { toast("Kōbō couldn't start the job:\n" + cell.error); batch.cells.forEach((c, j) => { if (j) { c.status = "error"; c.error = "Skipped"; } }); break; }
     }
   }
   saveBatches(); updateProgress(); renderGameArt();
@@ -6657,7 +6759,7 @@ function gameArtCard(g, a, job) {
 }
 
 // ---------- RPG Maker ----------
-// Finds RPG Maker MV / MZ and its projects on the ComfyUI PC. While a game has no project, the list is checked every
+// Finds RPG Maker MV / MZ and its projects on the Kōbō PC. While a game has no project, the list is checked every
 // few seconds, so a project made in RPG Maker shows up (and is linked) by itself. 🔨 Build writes the story and its
 // art into the linked project; its data folder is backed up first.
 let rpgStatus = null, rpgTimer = null, rpgSeen = null, rpgGen = 0, rpgBuilding = false;
@@ -6734,7 +6836,7 @@ function renderGameRpg() {
   const installs = st.installs || [];
   d.append(el("div", { class: "hint", text: installs.length
     ? "" + installs.map(i => `RPG Maker ${i.engine.toUpperCase()}: ${i.exe}`).join(" · ")
-    : "RPG Maker MV (or MZ) isn't installed on the ComfyUI PC yet. Install it (e.g. on Steam) and make a new project (File → New Project): Kōbō finds it by itself and links it to this game." }));
+    : "RPG Maker MV (or MZ) isn't installed on this PC yet. Install it (e.g. on Steam) and make a new project (File → New Project): Kōbō finds it by itself and links it to this game." }));
   if (rpg.project) {
     const p = (st.projects || []).find(x => x.path.toLowerCase() === rpg.project.toLowerCase());
     d.append(el("div", { class: "rpgproj" },
@@ -6809,7 +6911,10 @@ async function loadImages() {
 }
 async function loadImageSets() {
   try { imSets = await api("/lora-lab/images/sets"); imSetsNote = ""; }
-  catch (err) { imSets = []; imSetsNote = ROUTE_MISSING.test(err.message) ? "Restart Kōbō once to enable image sets." : "Couldn't load the sets: " + err.message; }
+  catch (err) {
+    imSets = []; imSetsNote = ROUTE_MISSING.test(err.message) ? "Restart Kōbō once to enable image sets." : "Couldn't load the favourites and sets: " + err.message;
+    if (err.body && !ROUTE_MISSING.test(err.message)) toast(imSetsNote);   // the stars and workspaces are missing too
+  }
 }
 function picFolders() {
   const general = mode === "general", charKey = (c) => "c:" + safe(c.name).toLowerCase();
@@ -7270,12 +7375,13 @@ function renderPose() {
   if (shape) $("poseShape").textContent = `Match the sketch's shape (${shape.w} × ${shape.h})`;
   const img2img = refActive() && !(S.engine === "klein" && S.kleinRefMode === "reference");
   const onlyPose = S.poseKind === "pose";
-  let note = sup === "cn" ? `Using ${stem(poseNet().name)}${onlyPose ? " on the skeleton SDPose finds in the picture" : ""}.`
+  let note = edition.engines && !sup ? "Following a sketch or pose isn't in Kōbō yet."
+    : sup === "cn" ? `Using ${stem(poseNet().name)}${onlyPose ? " on the skeleton SDPose finds in the picture" : ""}.`
     : sup === "lllite" ? `Using ${stem(animaPatch())} (Anima ControlNet-LLLite).`
     : sup === "klein" ? "Klein reads the sketch as an extra reference image for the pose and expression."
     : onlyPose && (S.engine === "anima" || S.engine === "klein") ? `${ENGINE_LABEL[S.engine]} can't copy only the pose. Use Illustrious / Pony for that, or pick line art or a rough sketch above.`
-    : onlyPose && S.engine === "sdxl" && !lists.sdpose.length ? "Needs sdpose_wholebody_fp16 in models/checkpoints. Restart ComfyUI after adding it."
-    : S.engine === "sdxl" ? (onlyPose ? "Needs an openpose or Union ControlNet in models/controlnet." : "Needs a ControlNet model in models/controlnet.") + " Restart ComfyUI after adding one."
+    : onlyPose && S.engine === "sdxl" && !lists.sdpose.length ? "Needs sdpose_wholebody_fp16 in models/checkpoints. Restart Kōbō after adding it."
+    : S.engine === "sdxl" ? (onlyPose ? "Needs an openpose or Union ControlNet in models/controlnet." : "Needs a ControlNet model in models/controlnet.") + " Restart Kōbō after adding one."
     : S.engine === "anima" ? "Needs an Anima LLLite model (e.g. anima-lllite-any-test-like-v2) in models/model_patches."
     : `${ENGINE_LABEL[S.engine]} can't follow a sketch. Use Illustrious / Pony, Anima or Klein.`;
   if (sup && img2img) note += " The reference image is also on, so the picture starts from it; turn it off if the pose doesn't come through.";
@@ -7437,8 +7543,8 @@ $("newImage").onclick = () => { showTab("results"); $("canvas").scrollTo({ top: 
 const applyNav = () => document.body.classList.toggle("navmin", !!store.get("navmin", false));
 $("sideToggle").onclick = () => { store.set("navmin", !store.get("navmin", false)); applyNav(); };
 applyNav();
-// ↻ Restart: the Kōbō app restarts ComfyUI (server changes), then the page reloads (page changes).
-// If ComfyUI wasn't started by the Kōbō app, only the page can be reloaded.
+// ↻ Restart: kobo_app.py restarts the server, then the page reloads (page changes).
+// If the server was started another way, only the page can be reloaded.
 $("restartBtn").onclick = async () => {
   const q = await api("/queue").catch(() => null);
   const busy = q ? q.queue_running.length + q.queue_pending.length : 0;
@@ -7447,12 +7553,12 @@ $("restartBtn").onclick = async () => {
   btn.disabled = true; btn.textContent = "↻ Restarting…";
   try { await post("/lora-lab/restart", {}); }
   catch (err) {
-    toast(err.message === "not_launcher" ? "ComfyUI was started outside the Kōbō app, so only the page is reloaded."
+    toast(err.message === "not_launcher" ? "Kōbō wasn't started by its app, so only the page is reloaded."
       : ROUTE_MISSING.test(err.message) ? "Close and reopen the Kōbō app once to turn on ↻ Restart. Reloading the page for now."
-      : "Couldn't restart ComfyUI: " + err.message + ". Reloading the page.");
+      : "Couldn't restart Kōbō: " + err.message + ". Reloading the page.");
     return setTimeout(() => location.reload(), 2500);
   }
-  // Wait for ComfyUI to go down and come back, then reload.
+  // Wait for the server to go down and come back, then reload.
   const t0 = Date.now();
   let wentDown = false;
   while (Date.now() - t0 < 300000) {
@@ -7462,7 +7568,7 @@ $("restartBtn").onclick = async () => {
     else if (wentDown) return location.reload();
   }
   btn.disabled = false; btn.textContent = "↻ Restart";
-  toast("ComfyUI didn't come back after 5 minutes. Close and reopen the Kōbō app.");
+  toast("Kōbō didn't come back after 5 minutes. Close and reopen the Kōbō app.");
 };
 // 📱 Devices: the address (and QR code) other devices on the same Wi-Fi can open.
 $("devBtn").onclick = async () => {
@@ -7475,7 +7581,7 @@ $("devBtn").onclick = async () => {
   if (!info) return dlg.replaceChildren(el("h3", { text: "Open Kōbō on another device" }),
     el("p", { text: "This needs the newer Kōbō server. Press ↻ Restart once, then try again." }), close);
   if (!info.lan || !info.urls.length) return dlg.replaceChildren(el("h3", { text: "Open Kōbō on another device" }),
-    el("p", { text: info.note ? info.note : info.lan ? "This computer isn't connected to a network right now." : "ComfyUI only accepts this computer at the moment. Start it with --listen 0.0.0.0 (the Kōbō app does this) so phones and other PCs on your Wi-Fi can connect." }), close);
+    el("p", { text: info.note ? info.note : info.lan ? "This computer isn't connected to a network right now." : "Kōbō only accepts this computer at the moment. Start it with --listen 0.0.0.0 so phones and other PCs on your Wi-Fi can connect." }), close);
   const url = info.urls[0];
   const qr = el("img", { class: "qr", alt: "QR code for " + url, src: "/lora-lab/devices/qr?text=" + encodeURIComponent(url) });
   qr.onerror = () => qr.remove();
@@ -7483,12 +7589,12 @@ $("devBtn").onclick = async () => {
     el("p", { text: "Scan with your phone's camera, or type the address into any browser on the same Wi-Fi." }), qr,
     ...info.urls.map(u => el("div", { class: "devurl" }, el("code", { text: u }),
       el("button", { class: "btn sm", text: "Copy", onclick: async () => (await copyText(u)) ? toast("Address copied", true) : toast("Couldn't copy: select the address instead.") }))),
-    // On a cloud GPU (Kōbō Cloud, info.note set) other devices go through the PC's SSH tunnel instead of ComfyUI.
+    // On a cloud GPU (Kōbō Cloud, info.note set) other devices go through the PC's SSH tunnel.
     el("ol", {}, el("li", { text: info.note ? "Keep the PC that started the cloud GPU on, with its SSH window open; pictures are still made on the cloud GPU."
-        : "Keep this computer on and ComfyUI running; everything still runs on this PC's GPU." }),
+        : "Keep this computer on and Kōbō running; everything still runs on this PC's GPU." }),
       el("li", { text: "On a phone, use the browser menu → Add to Home screen to get a Kōbō app icon." }),
       el("li", { text: info.note ? "If it doesn't load: in Windows Security → Firewall → Allow an app, tick Private for OpenSSH SSH Client (Windows asks the first time), and make sure this Wi-Fi is set to Private."
-        : "If it doesn't load: in Windows Security → Firewall → Allow an app, tick Private for Python (ComfyUI), and make sure this Wi-Fi is set to Private." })),
+        : "If it doesn't load: in Windows Security → Firewall → Allow an app, tick Private for Python, and make sure this Wi-Fi is set to Private." })),
     close);
 };
 $("themeBtn").onclick = () => {
@@ -7501,6 +7607,7 @@ $("modeMini").onclick = () => switchMode(mode === "adult" ? "general" : "adult")
 // ---------- 📦 Models ----------
 // Downloads from modelcatalog.json on the server, one at a time in the background (it keeps going with the window
 // closed). The standalone app (edition.standalone) opens this by itself while there's nothing to draw with.
+// engines / off: the model types the engine draws with, and the tabs it can't run yet.
 let edition = { standalone: false }, mdlState = null, mdlPicked = null, mdlPolling = false;
 const mdlSize = (n) => n >= 1e9 ? (n / 1e9).toFixed(1) + " GB" : Math.max(1, Math.round(n / 1e6)) + " MB";
 const hasDrawModel = () => lists.checkpoints.some(n => !is3dCheckpoint(n)) || lists.diffusion_models.length > 0 || lists.unet_gguf.length > 0;
@@ -7511,7 +7618,7 @@ async function mdlPoll() {
     while (true) {
       const st = await api("/lora-lab/models").catch(() => null);
       const was = mdlState && mdlState.job.state === "running";
-      if (st) { mdlState = st; renderModels(); }
+      if (st) { st.items = st.items.filter(i => !i.engine || canDraw(i.engine)); mdlState = st; renderModels(); }
       if (!st || st.job.state !== "running") {
         if (was && st) {
           await Promise.all([loadModels(), loadLoras()]).catch(() => {});
@@ -7525,13 +7632,13 @@ async function mdlPoll() {
     }
   } finally { mdlPolling = false; }
 }
-async function openModels(welcome) {
+async function openModels(welcome, pick) {   // pick: the id of something to tick
   let dlg = $("mdlDlg");
   if (!dlg) { dlg = el("dialog", { id: "mdlDlg" }); document.body.append(dlg); }
   dlg.welcome = welcome;
   dlg.replaceChildren(el("h3", { text: "Models" }), el("p", { text: "Loading…" }));
   if (!dlg.open) dlg.showModal();
-  mdlPicked = null;
+  mdlPicked = pick ? new Set([pick]) : null;
   await mdlPoll();
   if (!mdlState) dlg.replaceChildren(el("h3", { text: "Models" }),
     el("p", { text: "This needs the newer Kōbō server. Press ↻ Restart once, then try again." }),
@@ -7612,8 +7719,10 @@ $("clearResults").onclick = () => {
   renderResults();
   connect();
   edition = await api("/lora-lab/edition").catch(() => edition);
+  for (const b of document.querySelectorAll("button[data-tab]")) if ((edition.off || []).includes(b.dataset.tab)) b.style.display = "none";
+  if ((edition.off || []).includes("train")) $("charLearn").style.display = "none";
   try { await Promise.all([loadModels(), loadLoras()]); }
-  catch (e) { toast("Couldn't load model lists from ComfyUI: " + e.message); }
+  catch (e) { toast("Couldn't load the model lists: " + e.message); }
   // An 18+ workspace remembered without the age answer (e.g. a copied browser profile) goes back to General.
   if (edition.standalone && mode !== "general" && !store.get("ageOk", false)) switchMode("general");
   if (edition.standalone && !hasDrawModel()) openModels(true);
