@@ -350,6 +350,7 @@ def _camie(data):
 class _PixAI:
     def __init__(self):
         import torch
+        from kobo_engine import nvidia
         from safetensors import safe_open
         from safetensors.torch import load_file
 
@@ -363,8 +364,8 @@ class _PixAI:
         for cat, count in cfg["tags_split"]:
             self.kinds += [({"style": "artist"}.get(cat, cat), float(thresholds.get(cat, 0.3)))] * count
         self.size = int(cfg.get("img_size", 1008))
-        self.device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
-        self.dtype = torch.float16 if self.device.type == "cuda" else torch.float32
+        self.device = torch.device("cuda" if nvidia.usable() else "cpu")
+        self.dtype = torch.float16 if self.device.type == "cuda" and nvidia.half() else torch.float32
         skip = ("auto_map", "custom_pipelines", "architectures", "transformers_version")
         with torch.device("meta"):   # every weight comes from the file: skips ~9 s of random init on the CPU
             model = pixai_vitdet.ViTDetCls(pixai_vitdet.ViTDetClsConfig(**{k: v for k, v in cfg.items() if k not in skip}))

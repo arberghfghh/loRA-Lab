@@ -21,7 +21,7 @@ class Create(ctypes.Structure):
 
 def cards():
     vk = ctypes.CDLL("vulkan-1.dll" if os.name == "nt" else "libvulkan.so.1")
-    app, instance, n = App(type=0, api=1 << 22 | 1 << 12), P(), U()   # Vulkan 1.1
+    app, instance, n = App(type=0, api=1 << 22 | 2 << 12), P(), U()   # Vulkan 1.2, as stable-diffusion.cpp
     if vk.vkCreateInstance(ctypes.byref(Create(type=1, app=ctypes.pointer(app))), None, ctypes.byref(instance)):
         return []
     vk.vkEnumeratePhysicalDevices(instance, ctypes.byref(n), None)
@@ -33,17 +33,25 @@ def cards():
         screens = set()
     found = []
     for i in range(n.value):
-        # AMD's drivers also fill in how many compute units the card has; others leave that part alone.
-        units, about, memory = (ctypes.create_string_buffer(size) for size in (256, 4096, 1024))
-        struct.pack_into("<I", units, 0, 1000185000)
-        struct.pack_into("<I4xQ", about, 0, 1000059001, ctypes.addressof(units))
+        # AMD's and NVIDIA's drivers also fill in how many compute units the card has; others leave those parts alone.
+        amd, nvidia, about, memory, store, can = (ctypes.create_string_buffer(size) for size in (256, 256, 4096, 1024, 256, 1024))
+        struct.pack_into("<I", nvidia, 0, 1000154001)
+        struct.pack_into("<I4xQ", amd, 0, 1000185000, ctypes.addressof(nvidia))
+        struct.pack_into("<I4xQ", about, 0, 1000059001, ctypes.addressof(amd))
         vk.vkGetPhysicalDeviceProperties2(P(devices[i]), about)
         vk.vkGetPhysicalDeviceMemoryProperties(P(devices[i]), memory)
-        vendor, device, kind = struct.unpack_from("<3I", about, 24)
+        # stable-diffusion.cpp stops on cards that can't store numbers of 16 bits.
+        struct.pack_into("<I", store, 0, 1000083000)
+        struct.pack_into("<I4xQ", can, 0, 1000059000, ctypes.addressof(store))
+        vk.vkGetPhysicalDeviceFeatures2(P(devices[i]), can)
+        version, _, vendor, device, kind = struct.unpack_from("<5I", about, 16)
         heaps = [struct.unpack_from("<QI", memory, 264 + 16 * h) for h in range(struct.unpack_from("<I", memory, 260)[0])]
-        engines, arrays, each = struct.unpack_from("<3I", units, 16)
-        found.append({"index": i, "name": about[36:292].split(b"\0")[0].decode("utf-8", "replace"), "discrete": kind == 2, "memory": sum(size for size, flags in heaps if flags & 1),
-                      "units": engines * arrays * each, "screen": (vendor, device) in screens if screens else None})
+        local = [size for size, flags in heaps if flags & 1]
+        engines, arrays, each = struct.unpack_from("<3I", amd, 16)
+        found.append({"index": i, "name": about[36:292].split(b"\0")[0].decode("utf-8", "replace"), "discrete": kind == 2,
+                      # NVIDIA lists a part of the memory a second time, AMD lists it in two parts.
+                      "memory": max(local, default=0) if vendor == 0x10DE else sum(local), "units": engines * arrays * each or struct.unpack_from("<I", nvidia, 16)[0],
+                      "usable": version >= 1 << 22 | 2 << 12 and struct.unpack_from("<I", store, 16)[0] == 1, "screen": (vendor, device) in screens if screens else None})
     return found
 
 

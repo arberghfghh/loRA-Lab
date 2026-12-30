@@ -11,7 +11,7 @@ import time
 import torch
 from PIL import Image
 
-from . import sampling, text
+from . import nvidia, sampling, text
 
 CONFIGS = os.path.join(os.path.dirname(os.path.abspath(__file__)), "configs")
 GB = 2 ** 30
@@ -32,11 +32,11 @@ class Engine:
     engines = ["sdxl", "sd15"]   # the model types it draws with, by the page's names
 
     def __init__(self, cpu=False):
-        self.device = torch.device("cpu" if cpu else "cuda" if torch.cuda.is_available() else "mps" if torch.backends.mps.is_available() else "cpu")
-        gpu = self.device.type != "cpu"
-        self.dtype = torch.float16 if gpu else torch.float32
+        self.device = torch.device("cpu" if cpu else "cuda" if nvidia.usable() else "mps" if torch.backends.mps.is_available() else "cpu")
+        half = self.device.type == "mps" or self.device.type == "cuda" and nvidia.half()
+        self.dtype = torch.float16 if half else torch.float32
         # SDXL's own VAE gives black pictures in fp16.
-        self.vae_dtype = torch.bfloat16 if self.device.type == "cuda" and torch.cuda.is_bf16_supported() else torch.float32
+        self.vae_dtype = torch.bfloat16 if self.device.type == "cuda" and half and torch.cuda.is_bf16_supported() else torch.float32
         self.checkpoint, self.placed = None, {}
 
     def devices(self):

@@ -1,5 +1,6 @@
 """Checks of Kōbō's own drawing engine with tiny random models (tiny.py). test_engine.py runs this in a process of its own,
 because the other tests replace torch with a stand-in."""
+import contextlib
 import json
 import math
 import os
@@ -19,7 +20,7 @@ import kobo_app
 import tiny
 
 paths, graph, sampling = (kobo_app.engine_module(n) for n in ("paths", "graph", "sampling"))
-sd, nodes, text, vulkan = (kobo_app.engine_module(n) for n in ("sd", "nodes", "text", "vulkan"))
+sd, nodes, text, vulkan, nvidia = (kobo_app.engine_module(n) for n in ("sd", "nodes", "text", "vulkan", "nvidia"))
 TMP = tempfile.TemporaryDirectory(prefix="kobo-engine-")
 paths.setup(TMP.name)
 sd.CONFIGS = tiny.configs(os.path.dirname(os.path.abspath(sd.__file__)), os.path.join(TMP.name, "configs"))
@@ -436,8 +437,8 @@ class OtherCards(unittest.TestCase):
         self.assertNotIn("dpmpp_sde", nodes.SAMPLING["sampler_name"]())
 
     def test_two_cards(self):
-        def one(index, name, units, gb=4, discrete=True, screen=None):
-            return {"index": index, "name": name, "discrete": discrete, "memory": int(gb * vulkan.GB), "units": units, "screen": screen}
+        def one(index, name, units, gb=4, discrete=True, screen=None, usable=True):
+            return {"index": index, "name": name, "discrete": discrete, "memory": int(gb * vulkan.GB), "units": units, "screen": screen, "usable": usable}
 
         def engine(*found, env="", **more):
             with unittest.mock.patch.object(vulkan, "cards", lambda: list(found)), unittest.mock.patch.object(vulkan, "card", lambda: ("From Windows", 2 * vulkan.GB)), unittest.mock.patch.dict(os.environ, {vulkan.VISIBLE: env}):
@@ -454,6 +455,11 @@ class OtherCards(unittest.TestCase):
                 self.assertEqual((e.name, e.env and e.env[vulkan.VISIBLE]), want)
         with self.assertRaisesRegex(SystemExit, "no graphics card called RX 480.*RX 550 Series, AMD"):
             engine(rx550, rx580, wanted="RX 480")
+        old = one(4, "NVIDIA GeForce GTX 780", 12, 6, usable=False)
+        self.assertEqual(engine(old, rx580).name, "AMD Radeon(TM) RX 580 Series")
+        for found, more in (((old, inside), {}), ((old, rx580), {"wanted": "gtx 780"})):
+            with self.assertRaisesRegex(vulkan.Unusable, "^NVIDIA GeForce GTX 780 is too old"):
+                engine(*found, **more)
         for screen, budget in ((None, 2.8), (True, 2.8), (False, 3.5)):
             self.assertAlmostEqual(engine(rx550, {**rx580, "screen": screen}).budget, budget)
         nodes.ENGINE = engine(rx550, rx580)
@@ -462,10 +468,47 @@ class OtherCards(unittest.TestCase):
 
     def test_asking_the_driver_for_the_cards(self):
         for c in vulkan.cards():   # none without a Vulkan driver
-            self.assertEqual({k: type(v) for k, v in c.items() if k != "screen"}, {"index": int, "name": str, "discrete": bool, "memory": int, "units": int})
+            self.assertEqual({k: type(v) for k, v in c.items() if k != "screen"}, {"index": int, "name": str, "discrete": bool, "memory": int, "units": int, "usable": bool})
             self.assertGreater(c["memory"], 0)
         with unittest.mock.patch.object(vulkan.subprocess, "run", side_effect=OSError):
             self.assertEqual(vulkan.cards(), [])
+
+    def test_which_nvidia_cards_pytorch_draws_on(self):
+        new, last, old = ["sm_75", "sm_80", "sm_86", "sm_90", "sm_100", "sm_120"], ["sm_50", "sm_60", "sm_70", "sm_75", "sm_80", "sm_86", "sm_90"], ["sm_37", "sm_50", "compute_120"]
+        rtx, gtx16, gtx10, gtx9 = ("NVIDIA GeForce RTX 3060", (8, 6)), ("NVIDIA GeForce GTX 1650 SUPER", (7, 5)), ("NVIDIA GeForce GTX 1060 6GB", (6, 1)), ("NVIDIA GeForce GTX 970", (5, 2))
+        made = []
+
+        def choice(nv, codes, program="sd-cli", cuda="13.2", there=True, **more):
+            """What drawing_engine() picks: a type of engine, where it draws and how exactly."""
+            made.clear()
+            name, able = nv
+            with contextlib.ExitStack() as s, self.assertLogs(level="INFO") as log:
+                kobo_app.logging.info("start")
+                for what, value in (("is_available", there), ("get_device_capability", able), ("get_device_name", name), ("get_arch_list", codes), ("is_bf16_supported", True)):
+                    s.enter_context(unittest.mock.patch.object(torch.cuda, what, lambda *a, value=value: value))
+                s.enter_context(unittest.mock.patch.object(torch.version, "cuda", cuda))
+                s.enter_context(unittest.mock.patch.object(torch.backends.mps, "is_available", lambda: False))
+                s.enter_context(unittest.mock.patch.object(vulkan, "find", lambda: program))
+                s.enter_context(unittest.mock.patch.object(vulkan, "Engine", lambda *a: made.append(a) or "vulkan"))
+                e = kobo_app.drawing_engine(**more)
+            return (e if e == "vulkan" else (e.device.type, str(e.dtype)[6:], str(e.vae_dtype)[6:])), "\n".join(log.output[1:])
+        fast, exact, slow = ("cuda", "float16", "bfloat16"), ("cuda", "float32", "float32"), ("cpu", "float32", "float32")
+        for card, codes, more, want, said in (
+                (rtx, new, {}, fast, None), (rtx, new, {"program": None}, fast, None), (rtx, new, {"card": "RTX"}, "vulkan", None), (rtx, new, {"card": "RTX", "program": None}, fast, "--card only works"),
+                (gtx10, new, {}, "vulkan", None), (gtx9, new, {}, "vulkan", None), (gtx10, new, {"program": None}, slow, "older NVIDIA card.*download"), (gtx10, new, {"cpu": True}, slow, None),
+                (gtx10, last, {}, fast, None), (gtx9, last, {}, fast, None), (("NVIDIA TITAN V", (7, 0)), new, {}, "vulkan", None), (("NVIDIA GeForce RTX 6060", (13, 0)), new, {}, "vulkan", None),
+                (("NVIDIA GeForce RTX 6060", (13, 0)), old, {}, fast, None), (gtx16, new, {}, "vulkan", None), (gtx16, new, {"program": None}, exact, "twice the memory"),
+                (rtx, new, {"there": False}, "vulkan", None), (("AMD Radeon RX 7900", None), ["gfx1100"], {"cuda": None}, fast, None)):
+            with self.subTest(card[0], codes=codes[0], **more):
+                got, log = choice(card, codes, **more)
+                self.assertEqual(got, want)
+                self.assertRegex(log, "(?s)" + said) if said else self.assertEqual(log, "")
+        choice(gtx10, new, vram=6, card="1060")
+        self.assertEqual(made, [("sd-cli", 6, "1060")])
+        for name, half in (("NVIDIA T1000", False), ("Quadro T2000 with Max-Q Design", False), ("NVIDIA GeForce MX450", False), ("NVIDIA GeForce GTX 1660 Ti", False), ("Tesla T4", True),
+                           ("NVIDIA RTX A2000", True), ("NVIDIA GeForce GTX 1060", True), ("NVIDIA GeForce RTX 2060", True), ("NVIDIA GeForce GTX 1080 Ti", True)):
+            with unittest.mock.patch.object(torch.cuda, "get_device_name", lambda i, name=name: name):
+                self.assertEqual(nvidia.half(), half, name)
 
     def test_a_picture(self):
         got, job, info = draw(picture("v-sd15.safetensors", [("my styles/v sd15.safetensors", 0.8)], steps=4))

@@ -17,7 +17,7 @@ Everything runs on your own computer. Nothing is uploaded anywhere.
   come with Kōbō: put your own in `Kobo/models/checkpoints`. The `Kobo` folder is in your home folder.
 - **LoRAs** (optional) in `Kobo/models/loras`.
 
-**Not in Kōbō yet:** Klein and Z-Image, Anima on NVIDIA cards and Macs, DoRA / LoHa / LoKr LoRAs, textual inversions, the pose
+**Not in Kōbō yet:** Klein and Z-Image, Anima with PyTorch (NVIDIA RTX cards, unless started with `--card RTX`, and Macs), DoRA / LoHa / LoKr LoRAs, textual inversions, the pose
 sketch, Image 2 and 3, two-people prompts, Extra detail, LoRA training, Image to 3D, Fix face, Upscale + redraw and
 Remove background. The app greys these out or hides them; this guide marks them *Not in Kōbō yet*.
 
@@ -109,7 +109,7 @@ Pick the model type first; Kōbō sets good defaults for each.
 |---|---|---|---|
 | **Illustrious / Pony** (any SDXL checkpoint) | Anime and illustration; realistic photos with a photo-real SDXL checkpoint | Tags: `1girl, long hair, red dress` | ~20–60 s |
 | **SD 1.5** (any Stable Diffusion 1.5 checkpoint, e.g. NovelAI Anime V2) | Older anime and illustration models, SD1.5 LoRAs | Tags | ~15–40 s |
-| **Anima** (AMD and Intel cards only, so far) | Anime | Tags, sentences, or both | ~40–60 s |
+| **Anima** (needs stable-diffusion.cpp, see the README) | Anime | Tags, sentences, or both | ~40–60 s |
 | **Klein** (FLUX.2 Klein 4B / 9B; not yet) | Photoreal images, editing photos, combining 2–3 reference images | Sentences: "A woman in a red dress on a balcony at night…" | ~60–120 s |
 | **Z-Image** (Z-Image Turbo; not yet) | Photoreal ads and posters, readable text in images | Sentences; put text to render in "quotes" | ~60–90 s |
 

@@ -399,7 +399,7 @@ function renderSettings() {
     b.style.display = mode !== "story" || STORY_ENGINES.includes(b.dataset.e) ? "" : "none";
     b.dataset.about ||= b.title;
     b.disabled = !canDraw(b.dataset.e);
-    b.title = !b.disabled ? b.dataset.about : b.dataset.e === "anima" ? "Kōbō only draws with Anima on AMD and Intel graphics cards so far"
+    b.title = !b.disabled ? b.dataset.about : b.dataset.e === "anima" ? "Kōbō draws with Anima through stable-diffusion.cpp only, so far. README.md says how to add it"
       : `${ENGINE_LABEL[b.dataset.e]} isn't in Kōbō yet`;
   }
   renderEngineThumbs(); renderPose(); renderSeq(); renderExtras();

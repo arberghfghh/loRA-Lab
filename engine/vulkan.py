@@ -1,4 +1,4 @@
-"""Drawing on graphics cards sd.py can't use: AMD ones, also old (RX 400/500, Vega), and Intel's, through
+"""Drawing on graphics cards sd.py can't use: AMD ones, also old (RX 400/500, Vega), Intel's, and NVIDIA's older ones (GTX), through
 stable-diffusion.cpp's program sd-cli (MIT, https://github.com/leejet/stable-diffusion.cpp). The user downloads it; Kōbō starts it
 once per picture. Its other program, a server, isn't used: any web site open on the same PC could give it orders.
 
@@ -31,6 +31,7 @@ PAGE = "https://github.com/leejet/stable-diffusion.cpp/releases"
 DESKTOP = 1.2      # GB of graphics memory left for Windows and the browser
 NO_SCREEN = 0.5    # the same on a card without a monitor, when another card has it
 VISIBLE = "GGML_VK_VISIBLE_DEVICES"   # tells sd-cli which cards there are
+TOO_OLD = "is too old for stable-diffusion.cpp, or its driver is. Install the newest driver for it, then start Kōbō again."
 NO_CARD = "No devices found"   # what sd-cli says before it goes on without a graphics card
 NEEDED = {"--sigmas", "--diffusion-fa", "--offload-to-cpu", "--vae-tiling", "--lora-model-dir", "--lora-apply-mode", "--max-vram"}
 PROJECTION = "conditioner.embedders.1.model.text_projection"
@@ -65,7 +66,7 @@ def cards():
 
 def pick(found, wanted=None):
     """The card to draw on: the one the user named, otherwise the one with the most memory, and of those the fastest. None when there's no
-    card of its own, only graphics that are part of the processor."""
+    card of its own, only graphics that are part of the processor. Raises Unusable when every one is too old."""
     # Windows can list a card a second time, by way of DirectX.
     found = [c for c in found if c["discrete"] and not c["name"].startswith("Microsoft Direct3D12")]
     if wanted:
@@ -74,7 +75,9 @@ def pick(found, wanted=None):
         if not named:
             raise SystemExit(f"There's no graphics card called {wanted} for Kōbō to draw on. " + (f"There is: {', '.join(c['name'] for c in found)}." if found else "It found none."))
         found = named
-    return max(found, key=lambda c: (round(c["memory"] / GB), c["units"]), default=None)
+    if found and not any(c["usable"] for c in found):
+        raise Unusable(f"{' and '.join(c['name'] for c in found)} {TOO_OLD}")
+    return max((c for c in found if c["usable"]), key=lambda c: (round(c["memory"] / GB), c["units"]), default=None)
 
 
 def card():
@@ -320,6 +323,8 @@ class Engine:
             return "Drawing couldn't start: " + ended(code)
         if "get sd version from file failed" in log:   # the file's kind was checked before
             return f"Drawing failed: this stable-diffusion.cpp is too old for this kind of model. Download a newer one from {PAGE}"
+        if "Unsupported device" in log:
+            return f"{self.name} {TOO_OLD}"
         if "DeviceLost" in log:
             return "The graphics driver stopped working in the middle of the picture. Try a smaller picture; if it happens again, install the newest driver."
         errors = re.findall(r"\[ERROR\].*? - +(.+)", log)

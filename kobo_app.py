@@ -24,8 +24,8 @@ def options():
     p.add_argument("--listen", default="127.0.0.1", metavar="ADDRESS", help="0.0.0.0 lets phones and other PCs on your network open Kōbō (default: this PC only)")
     p.add_argument("--name", action="append", default=[], help="another name this PC is opened by, e.g. in Tailscale")
     p.add_argument("--cpu", action="store_true", help="draw without the graphics card (very slow)")
-    p.add_argument("--vram", type=float, metavar="GB", help="memory of an AMD or Intel graphics card, when Kōbō gets it wrong (it's shown at the start)")
-    p.add_argument("--card", metavar="NAME", help='the AMD or Intel graphics card to draw on, such as "RX 580" (default: the one with the most memory, then the fastest)')
+    p.add_argument("--vram", type=float, metavar="GB", help="memory of the graphics card, when Kōbō gets it wrong (it's shown at the start; not used with PyTorch)")
+    p.add_argument("--card", metavar="NAME", help='the graphics card to draw on with stable-diffusion.cpp, such as "RX 580" (default: the one with the most memory, then the fastest)')
     p.add_argument("--no-browser", action="store_true", help="don't open the page")
     return p.parse_args()
 
@@ -50,22 +50,29 @@ def engine_module(name):
 
 
 def drawing_engine(cpu=False, vram=None, card=None):
-    """PyTorch on NVIDIA cards and Macs, stable-diffusion.cpp on other cards when it's there, otherwise PyTorch on the processor."""
-    own = engine_module("sd").Engine(cpu)
-    if cpu or own.device.type != "cpu":
+    """PyTorch on newer NVIDIA cards and Macs, stable-diffusion.cpp on other cards when it's there, otherwise PyTorch on the processor.
+    With stable-diffusion.cpp there, naming a card picks it over PyTorch."""
+    own, nvidia, vulkan = engine_module("sd").Engine(cpu), engine_module("nvidia"), engine_module("vulkan")
+    gpu = own.device.type == "cuda"
+    if cpu or own.device.type == "mps" or gpu and nvidia.half() and not card:
         return own
-    vulkan = engine_module("vulkan")
     folder = os.path.join(engine_module("paths").base, vulkan.FOLDER)
     os.makedirs(folder, exist_ok=True)
     program = vulkan.find()
     try:
         if program:
             return vulkan.Engine(program, vram, card)
-        logging.warning("[Kobo] No NVIDIA card found, so Kōbō draws on the processor: minutes per picture.\n"
-                        "       For an AMD or Intel card, download stable-diffusion.cpp for Vulkan from %s\n"
-                        "       and unpack it into %s, then start Kōbō again. README.md has the steps.", vulkan.PAGE, folder)
+        steps = f"download stable-diffusion.cpp for Vulkan from {vulkan.PAGE}\n       and unpack it into {folder}, then start Kōbō again. README.md has the steps."
+        if not gpu:
+            logging.warning("[Kobo] PyTorch can't draw on this PC's graphics card, so Kōbō uses the processor: minutes per picture.\n"
+                            "       With an NVIDIA RTX card, do step 2 of the install in README.md again.\n"
+                            "       For an AMD, Intel or older NVIDIA card (GTX), %s", steps)
+        elif card:
+            logging.warning("[Kobo] --card only works with stable-diffusion.cpp. To use it, %s", steps)
+        else:   # drawing at half precision gives black pictures
+            logging.warning("[Kobo] This card needs twice the memory with PyTorch. If that's too much, %s", steps)
     except vulkan.Unusable as e:
-        logging.warning("[Kobo] The graphics card can't be used: %s\n       Drawing on the processor instead, which takes minutes per picture.", e)
+        logging.warning("[Kobo] The graphics card can't be used with stable-diffusion.cpp: %s\n       Drawing %s.", e, "with PyTorch instead" if gpu else "on the processor instead, which takes minutes per picture")
     return own
 
 
