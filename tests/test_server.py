@@ -40,7 +40,7 @@ class Start(Server):
         st = await (await self.client.get("/lora-lab/models")).json()
         groups = {g["id"] for g in st["groups"]}
         self.assertEqual([i["id"] for i in st["items"] if i["group"] not in groups], [])
-        self.assertEqual({i["id"]: i["engine"] for i in st["items"] if "engine" in i}, {"anima": "anima"})   # the page leaves it out where it can't draw
+        self.assertEqual({i["id"]: i["engine"] for i in st["items"] if "engine" in i}, {"anima": "anima", "speed15": "sd15", "speedxl": "sdxl"})   # the page leaves out what it can't draw with
 
 
 class OnlyOnThisPc(Server):

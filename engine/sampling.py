@@ -107,6 +107,41 @@ def schedule(n, name, steps, denoise=1.0):
     return torch.tensor([*SCHEDULERS[name](n, int(steps / denoise)), 0.0])[-(steps + 1):]
 
 
+# ---------- working out steps instead of calculating them ----------
+# In stable-diffusion.cpp's words, so both of Kōbō's engines draw the same picture. Tuned on pictures from a real SD 1.5 model: its own
+# w, m and lam make every guess too weak, which leaves the picture pale and hazy.
+GUESS = {"warmup": 4, "window": 2, "flex": 0.25, "stop": 0.9, "w": 0.4, "m": 1, "lam": 0.01}
+
+
+class Guess:
+    """Works out some steps from the ones before, which takes no time, instead of asking the model: stable-diffusion.cpp's "spectrum"
+    (after arXiv 2603.01623), step for step. Of 28 steps it leaves 15 to calculate, among them the first four, which decide the
+    layout, and the last three, the fine detail."""
+    def __init__(self, steps):
+        self.stop, self.window = int(GUESS["stop"] * steps), GUESS["window"]
+        self.seen, self.count, self.row = [], 0, 0   # seen: (when, the clean picture)
+
+    def ready(self):
+        """Whether the next step can be guessed."""
+        return GUESS["warmup"] <= self.count and not 0 < self.stop <= self.count and (self.row + 1) % int(self.window) != 0
+
+    def learn(self, clean):
+        self.seen = [*self.seen[-5:], (self.count / 25 - 1, clean)]
+        if self.count >= GUESS["warmup"]:
+            self.window += GUESS["flex"]   # later on, more guesses in a row
+        self.row, self.count = 0, self.count + 1
+
+    def next(self):
+        """A straight line fitted to the last six clean pictures, mixed with one through the last two."""
+        line = lambda t: torch.tensor([1, t], dtype=torch.float64)
+        x, w = torch.stack([line(t) for t, _ in self.seen]), GUESS["w"]
+        part = w * x @ torch.linalg.solve(x.T @ x + GUESS["lam"] * torch.eye(2, dtype=torch.float64), line(self.count / 25 - 1))
+        part[-1] += (1 - w) * 1.5
+        part[-2] -= (1 - w) * 0.5
+        self.row, self.count = self.row + 1, self.count + 1
+        return sum(float(p) * clean for p, (_, clean) in zip(part, self.seen))
+
+
 # ---------- samplers ----------
 def _split(a, b, eta=1.0):
     """Going from noise level a to b: the level to step down to, and how much fresh noise to add after it."""

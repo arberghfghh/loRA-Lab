@@ -206,6 +206,8 @@ def parse_comfy_prompt(graph, info):
     pos, neg = [], []
     for nid, node in graph.items():
         ct, ins = node.get("class_type", ""), node.get("inputs") or {}
+        if ct == "GuessSteps":   # Kōbō worked out about half of the steps from the others
+            s["speed"], a["speed"] = "Balanced", "balanced"
         for k, v in ins.items():
             if isinstance(v, dict) and v.get("lora") and v.get("on", True):   # rgthree Power Lora Loader rows
                 _add(info["loras"], {"name": v["lora"], "strength": _num(v.get("strength", 1))})

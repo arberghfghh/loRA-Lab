@@ -101,6 +101,46 @@ class Samplers(unittest.TestCase):
                 self.assertAlmostEqual(float(x.mean()), 0.7, delta=0.03)
                 self.assertAlmostEqual(float(x.std()), 0.5, delta=0.025)
 
+    def test_guessed_steps_are_the_ones_the_program_guesses(self):
+        """The numbers are what stable-diffusion.cpp's own code (src/spectrum.hpp) makes of the same pictures."""
+        g, plan, made = sampling.Guess(28), "", []
+        for i in range(28):
+            plan += "-" if g.ready() else "#"
+            if plan[-1] == "-":
+                made.append(g.next())
+            else:
+                g.learn(torch.tensor([1, math.sin(i * 0.3) * 2, i * i / 50]))
+        self.assertEqual(plan, "####-#-#-#-#--#--#--#--#-###")
+        self.assertEqual(len(made), 13)
+        for i, want in ((0, (0.985343, 1.540479, 0.182456)), (5, (0.992091, -0.457850, 2.671344)), (12, (0.997274, 1.096380, 11.281730))):
+            torch.testing.assert_close(made[i], torch.tensor(want), atol=1e-5, rtol=1e-5)
+
+    def test_guessing_half_of_the_steps_ends_about_the_same(self):
+        n = sampling.Noise()
+
+        def end(f, guess):
+            asked, g = [], torch.Generator().manual_seed(1)
+
+            def model(x, s):
+                if guess and guess.ready():
+                    return guess.next()
+                asked.append(s)
+                clean = (0.25 * x + s * s * 0.7) / (0.25 + s * s)
+                if guess:
+                    guess.learn(clean)
+                return clean
+            s = sampling.schedule(n, "karras", 28)
+            x = f(model, n.add(torch.zeros(100000), torch.randn(100000, generator=g), s[0]), s, lambda x: torch.randn(x.shape, generator=g))
+            return len(asked), float(x.mean()), float(x.std())
+        for name, f in sampling.SAMPLERS.items():
+            if name in ("lcm", "heun", "dpmpp_2s_ancestral", "dpmpp_sde"):   # the last three are GUESS_NOT in web/app.js
+                continue
+            with self.subTest(name):
+                (all_, mean, spread), (some, mean2, spread2) = end(f, None), end(f, sampling.Guess(28))
+                self.assertEqual((all_, some), (28, 15))
+                self.assertAlmostEqual(mean2, mean, delta=0.01)
+                self.assertAlmostEqual(spread2, spread, delta=0.075)
+
     def test_schedules(self):
         n = sampling.Noise()
         self.assertAlmostEqual(n.max, 14.6146, places=3)   # the published range of SD's noise
@@ -227,6 +267,35 @@ class Drawing(unittest.TestCase):
             self.assertGreater(float((got - plain).abs().max()), 10 / 255)
             self.assertTrue(torch.equal(draw(picture(family + ".safetensors"))[0], plain))   # and it's gone again
 
+    def test_balanced(self):
+        ck, asked = nodes.ENGINE.load(self.files["sd15"][0]), []
+        look = unittest.mock.patch.object(ck.unet, "forward", lambda x, *a, f=ck.unet.forward, **k: asked.append(len(x)) or f(x, *a, **k))
+        g = picture("sd15.safetensors", steps=20)
+        with look:
+            best, job, _ = draw(g)
+            self.assertEqual((sum(asked), job.steps[-1]), (40, (20, 20)))   # the prompt and the negative one
+            asked.clear()
+            g["sp"] = {"class_type": "GuessSteps", "inputs": {"model": ["1", 0]}}
+            g["8"]["inputs"]["model"] = ["sp", 0]
+            got, job, info = draw(g)
+        self.assertEqual((sum(asked), job.steps[-1]), (24, (20, 20)))
+        self.assertIn("GuessSteps", info["prompt"])   # so the Info tab knows
+        self.assertFalse(torch.equal(got, best))
+        self.assertLess(float((got - best).abs().mean()), 0.1)
+
+    def test_a_speed_lora_reaches_every_layer(self):
+        for family in ("sdxl", "sd15"):
+            _, parts, weights = self.files[family]
+            change = tiny.speed_lora(os.path.join(paths.models_dir, "loras", family + "-speed.safetensors"), parts["unet"])
+            self.assertLessEqual(set(change), set(weights))
+            tiny.save_file({k: (v + change[k] if k in change else v).contiguous().clone() for k, v in weights.items()}, os.path.join(paths.models_dir, "checkpoints", family + "-quick.safetensors"))
+            fast = dict(steps=4, cfg=1.0, sampler="lcm", scheduler="sgm_uniform")
+            with self.subTest(family):
+                plain, want = (draw(picture(family + end + ".safetensors", **fast))[0] for end in ("", "-quick"))
+                got = draw(picture(family + ".safetensors", [(family + "-speed.safetensors", 1)], **fast))[0]
+                self.assertLess(float((got - want).abs().max()), 3 / 255)
+                self.assertGreater(float((got - plain).abs().max()), 10 / 255)
+
     def test_two_loras_and_a_lora_for_another_model(self):
         w = self.files["sdxl"][2]
         tiny.lora(os.path.join(paths.models_dir, "loras", "x.safetensors"), w, seed=7)
@@ -341,9 +410,9 @@ import json, os, re, sys, time
 from PIL import Image
 a = sys.argv[1:]
 known = ("--sigmas --diffusion-fa --offload-to-cpu --vae-tiling --vae-tile-size --vae-tile-overlap --lora-model-dir --lora-apply-mode --max-vram --rng "
-         "--preview --preview-path --clip_g").split()
+         "--preview --preview-path --clip_g --cache-mode --cache-option").split()
 if a == ["--help"]:
-    sys.exit(print("\n".join("  %%s <x>  words" %% o for o in known)) or 1)
+    sys.exit(print("\n".join("  %%s <x>  words" %% o for o in known), "'ucache', 'spectrum'") or 1)
 get = lambda name, other="": a[a.index(name) + 1] if name in a else other
 with open(os.path.join(os.path.dirname(__file__), "asked.jsonl"), "a") as f:
     f.write(json.dumps(a + ["CARD", os.environ.get("GGML_VK_VISIBLE_DEVICES", "")]) + "\n")
@@ -522,6 +591,18 @@ class OtherCards(unittest.TestCase):
         torch.testing.assert_close(torch.tensor([float(x) for x in self.value("--sigmas").split(",")]), noise.float(), rtol=1e-4, atol=1e-4)
         self.assertNotIn("--disable-image-metadata", self.asked()[0])   # this one doesn't know it
         self.assertEqual(os.listdir(paths.get_temp_directory()), [])
+
+    def test_balanced(self):
+        g = picture("v-sd15.safetensors", steps=20)
+        g["sp"] = {"class_type": "GuessSteps", "inputs": {"model": ["1", 0]}}
+        g["8"]["inputs"]["model"] = ["sp", 0]
+        draw(g)
+        self.assertEqual((self.value("--cache-mode"), self.value("--cache-option")), ("spectrum", "warmup=4,window=2,flex=0.25,stop=0.9,w=0.4,m=1,lam=0.01"))
+        draw(picture("v-sd15.safetensors", steps=20))
+        self.assertNotIn("--cache-mode", self.asked()[-1])
+        self.assertTrue(graph.find("GuessSteps"))
+        self.engine.guesses = False   # an older program: the page doesn't offer it
+        self.assertIsNone(graph.find("GuessSteps"))
 
     def test_two_pictures_in_a_strange_size(self):
         g = picture("v-sd15.safetensors", steps=2)

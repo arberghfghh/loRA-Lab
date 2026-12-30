@@ -231,16 +231,16 @@ class Checkpoint:
         self.streamed = True
 
     @torch.no_grad()
-    def sample(self, job, loras, positive, negative, latent, seed, cfg, sampler, sigmas, add_noise=True):
+    def sample(self, job, loras, positive, negative, latent, seed, cfg, sampler, sigmas, add_noise=True, guess=False):
         try:
-            return self._sample(job, loras, positive, negative, latent, seed, cfg, sampler, sigmas, add_noise)
+            return self._sample(job, loras, positive, negative, latent, seed, cfg, sampler, sigmas, add_noise, guess)
         except torch.OutOfMemoryError:
             if self.streamed:
                 raise
         self.stream()   # outside the except, so the failed try's memory is let go first
-        return self._sample(job, loras, positive, negative, latent, seed, cfg, sampler, sigmas, add_noise)
+        return self._sample(job, loras, positive, negative, latent, seed, cfg, sampler, sigmas, add_noise, guess)
 
-    def _sample(self, job, loras, positive, negative, latent, seed, cfg, sampler, sigmas, add_noise):
+    def _sample(self, job, loras, positive, negative, latent, seed, cfg, sampler, sigmas, add_noise, guess):
         if len(sigmas) < 2:
             return latent
         start = latent["samples"].float() * self.vae.scale
@@ -270,14 +270,20 @@ class Checkpoint:
 
         total, shown = len(sigmas) - 1, [0.0]
         levels = [float(s) for s in sigmas]
+        guess = sampling.Guess(total) if guess else None
 
         def model(x, sigma):
             done = sum(s > sigma + 1e-9 for s in levels)
             job.progress(min(done, total), total)
-            if mask is not None:
-                x = x * mask + self.noise.add(start, noise, sigma) * (1 - mask)
-            out = self.noise.clean(unet, x, sigma)
-            clean = out if len(conds) == 1 else out[1:] + cfg * (out[:1] - out[1:])
+            if guess and guess.ready():
+                clean = guess.next()
+            else:
+                if mask is not None:
+                    x = x * mask + self.noise.add(start, noise, sigma) * (1 - mask)
+                out = self.noise.clean(unet, x, sigma)
+                clean = out if len(conds) == 1 else out[1:] + cfg * (out[:1] - out[1:])
+                if guess:
+                    guess.learn(clean)
             if mask is not None:
                 clean = clean * mask + start * (1 - mask)
             if time.monotonic() - shown[0] > 0.4:   # often enough to watch, seldom enough not to slow it down

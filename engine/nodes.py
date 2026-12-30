@@ -20,6 +20,7 @@ VERSION = ""
 class Model:
     checkpoint: sd.Checkpoint
     loras: tuple = ()
+    guess: bool = False   # work out part of the steps from the others
 
 
 @dataclasses.dataclass(frozen=True)
@@ -122,11 +123,17 @@ def _seed(v):
     return int(v) % 2 ** 64
 
 
+@node("GuessSteps", ready=lambda: getattr(ENGINE, "guesses", True))
+def guess_steps(job, model):
+    """Balanced: about half the work for nearly the same picture."""
+    return (dataclasses.replace(model, guess=True),)
+
+
 @node("KSampler", choices=SAMPLING)
 def ksampler(job, model, positive, negative, latent_image, seed, steps, cfg, sampler_name, scheduler, denoise=1.0):
     ck = model.checkpoint
     sigmas = sampling.schedule(ck.noise, scheduler, max(1, min(int(steps), 1000)), float(denoise))
-    return (ck.sample(job, model.loras, positive, negative, latent_image, _seed(seed), float(cfg), sampler_name, sigmas),)
+    return (ck.sample(job, model.loras, positive, negative, latent_image, _seed(seed), float(cfg), sampler_name, sigmas, guess=model.guess),)
 
 
 @node("KSamplerSelect", choices={"sampler_name": SAMPLING["sampler_name"]})
@@ -141,7 +148,7 @@ def pick_schedule(job, model, scheduler, steps, denoise=1.0):
 
 @node("SamplerCustom")
 def sampler_custom(job, model, positive, negative, sampler, sigmas, latent_image, noise_seed, cfg, add_noise=True):
-    out = model.checkpoint.sample(job, model.loras, positive, negative, latent_image, _seed(noise_seed), float(cfg), sampler, sigmas, bool(add_noise))
+    out = model.checkpoint.sample(job, model.loras, positive, negative, latent_image, _seed(noise_seed), float(cfg), sampler, sigmas, bool(add_noise), model.guess)
     return out, out
 
 

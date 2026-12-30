@@ -154,3 +154,23 @@ def lora(path, weights, rank=2, seed=5, size=0.3, unet=True, clip=True, conv=Fal
     os.makedirs(os.path.dirname(path), exist_ok=True)
     save_file({k: v.contiguous() for k, v in out.items()}, path, {"ss_base_model_version": "sdxl_base_v1-0"})
     return change
+
+
+def speed_lora(path, unet, rank=2, size=0.3):
+    """A LoRA laid out like the LCM and SDXL-Lightning files: diffusers' names in kohya's format, and also for the convolutions and
+    the layers that read the time step. Returns {layer in the checkpoint: the change it makes at strength 1}."""
+    layers = ("to_q", "to_k", "to_v", "to_out.0", "proj_in", "proj_out", "ff.net.0.proj", "ff.net.2", "conv1", "conv2", "conv_shortcut", "time_emb_proj",
+              "downsamplers.0.conv", "upsamplers.0.conv")
+    g, out, change = torch.Generator().manual_seed(6), {}, {}
+    sdxl = unet.config.addition_embed_type == "text_time"
+    for k, m in unet.named_modules():
+        if k.endswith(layers):
+            shape = m.weight.shape
+            down = torch.randn(rank, *shape[1:], generator=g) * size
+            up = torch.randn(shape[0], rank, *[1] * (len(shape) - 2), generator=g) * size
+            name = "lora_unet_" + k.replace(".", "_")
+            out.update({name + ".lora_down.weight": down, name + ".lora_up.weight": up, name + ".alpha": torch.tensor(float(rank))})
+            change["model.diffusion_model." + unet_name(k + ".weight", (0, 1) if sdxl else (1, 2, 3))] = torch.einsum("or,r...->o...", up.flatten(1), down)
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    save_file(out, path)
+    return change

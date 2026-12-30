@@ -20,6 +20,7 @@ stable-diffusion.cpp (AMD, Intel and older NVIDIA cards):
 | SDXL (Illustrious, Pony, NoobAI…) and SD 1.5 checkpoints | Klein, Z-Image |
 | Anima with stable-diffusion.cpp, also as `.gguf` | Anima with diffusers |
 | LoRA and LoCon files, several at once, with strengths | DoRA, LoHa and LoKr files, textual inversions |
+| [Best, Balanced and Fast](web/USER_GUIDE.md#best-balanced-and-fast): choose between quality and waiting time | |
 | Starting from a reference picture, 4× upscale | Pose and sketch, face and style reference, two-people prompts |
 | Workflow, chat, stories, manga, games, novels, image info, tagging | Training a LoRA, image to 3D, fix face, background removal, upscale + redraw |
 
@@ -64,6 +65,7 @@ What to expect with 4 GB, such as an RX 580:
 - **SD 1.5 checkpoints and [Anima](#anima) are the ones to use.** They fit: SD 1.5 needs about 2 GB for 512×768.
 - **SDXL** doesn't fit, so it's drawn in parts, which is slow. With less than 12 GB of memory in the PC, Kōbō also
   compresses it to 8 bits (6.5 GB becomes 3.9 GB), which changes pictures slightly.
+- **Too slow?** Set **Speed**, next to **Generate**, to **Balanced**: nearly the same picture in a bit over half the time.
 - If the card's memory runs out, Kōbō tries again in smaller parts. If the window shows the wrong size for your card, start
   with `--vram 4`.
 - **Two cards?** Kōbō draws on one: the one with the most memory, and of those the fastest, so the RX 580 and not an RX 550 next
@@ -105,13 +107,14 @@ Reload the page and pick **Anima**.
 - LoRAs have to be made for Anima. Those for SDXL and SD 1.5 don't fit.
 - Turbo runs at CFG 1, so it ignores the negative prompt.
 - Anima's licence lets you sell the pictures, but not use the model in a paid product or service.
-- Not yet: keeping a character's face, copying a pose or style, and Anima's speed-up add-ons.
+- Not yet: keeping a character's face, and copying a pose or style.
 
 ### Tested on
 
 Linux without a graphics card, and for AMD, Intel and older NVIDIA cards with a Vulkan driver that runs on the processor. Windows, macOS
-and real graphics cards should work but haven't been tried yet. A real Anima model hasn't either: it was checked with small
-random ones, whose pictures match those from Hugging Face's own Anima code.
+and real graphics cards should work but haven't been tried yet. On the processor, Kōbō has drawn good pictures with a real anime
+SD 1.5 model and with the original SDXL. A real Anima model and the speed LoRAs for Fast haven't been tried: they were checked with
+random stand-ins, and Anima's pictures match those from Hugging Face's own Anima code.
 
 ## Tests
 

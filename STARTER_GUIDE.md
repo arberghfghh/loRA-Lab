@@ -70,6 +70,8 @@ it needs and its license. Downloads run in the background, one at a time.
 - **Your pictures** are saved in `Kobo/output/LoRA-Lab` and listed in the **Images** tab (⭐ favourites,
   folders per character and story).
 - **History** (top of Image Generation) lists every picture you've made, with its prompt, model and LoRAs.
+- **Speed**, next to **Generate**, trades quality for waiting time: **Best**, **Balanced** (nearly the same picture in a bit over half the
+  time) or **Fast** (a simpler picture in a few steps; it needs a small download first).
 - **Settings** in the right panel has the size, the number of pictures per LoRA, the seed, steps, CFG, sampler and
   scheduler. Each model keeps its own changes.
 

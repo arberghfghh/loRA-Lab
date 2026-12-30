@@ -213,7 +213,8 @@ class Engine:
             r = subprocess.run([program, "--help"], stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, timeout=60)
         except (OSError, subprocess.TimeoutExpired) as e:
             raise Unusable(f"{program} doesn't start: {e}") from e
-        self.options = set(re.findall(r"--[a-z][\w-]*", r.stdout.decode("utf-8", "replace")))
+        about = r.stdout.decode("utf-8", "replace")
+        self.options, self.guesses = set(re.findall(r"--[a-z][\w-]*", about)), "spectrum" in about
         if not self.options:
             raise Unusable(ended(r.returncode) or f"{program} ended with code {r.returncode}")
         if not NEEDED <= self.options:
@@ -388,14 +389,14 @@ class Checkpoint:
         # sd-cli leaves out an empty text on SDXL instead of reading it as one, which gives another picture.
         return {"prompt": prompt_arg(prompt) or " ", "loras": loras, "skip": skip}
 
-    def sample(self, job, loras, positive, negative, latent, seed, cfg, sampler, sigmas, add_noise=True):
+    def sample(self, job, loras, positive, negative, latent, seed, cfg, sampler, sigmas, add_noise=True, guess=False):
         if len(sigmas) < 2:
             return latent
         if not add_noise:
             raise ValueError("Drawing without new noise doesn't work on this graphics card.")
         self.check_loras(loras, positive, negative)
         return {"wanted": dict(loras=loras, positive=positive, negative=negative, latent=latent, seed=seed, cfg=cfg, sampler=sampler,
-                               sigmas=[float(s) for s in sigmas]), "checkpoint": self}
+                               sigmas=[float(s) for s in sigmas], guess=guess), "checkpoint": self}
 
     def check_loras(self, loras, *prompts):
         if any(a != b for _, a, b in loras) or any(c["loras"] != loras for c in prompts):
@@ -429,7 +430,7 @@ class Checkpoint:
         from safetensors.torch import save_file
         save_file({"text_projection.weight": read_tensors(self.path, [PROJECTION])[PROJECTION].T.contiguous().clone()}, path)
 
-    def try_draw(self, job, vae, loras, positive, negative, latent, seed, cfg, sampler, sigmas):
+    def try_draw(self, job, vae, loras, positive, negative, latent, seed, cfg, sampler, sigmas, guess):
         e, f = self.engine, "{:.6g}".format
         start = None if "samples" in latent else vae.decode(latent, job)
         count = len(latent["samples"]) if start is None else 1
@@ -456,6 +457,8 @@ class Checkpoint:
                         "--diffusion-fa", "--offload-to-cpu", "--max-vram", f(budget), "-o", file("out_%03d.png"), "-v",
                         *e.flag("--rng", "cpu"),   # the same first noise as Kōbō's other engine
                         *e.flag("--disable-image-metadata"), *e.flag("--preview", "proj", "--preview-path", file("preview.png"))]
+                if guess:
+                    args += ["--cache-mode", "spectrum", "--cache-option", ",".join(f"{k}={v}" for k, v in sampling.GUESS.items())]
                 if loras:
                     args += ["--lora-apply-mode", "immediately" if merge else "at_runtime"]
                 if self.turn and "--clip_g" in e.options:

@@ -526,6 +526,7 @@
           <button class="chip" data-go="sent"><svg class="i" viewBox="0 0 24 24"><path d="M4 6h16M4 10h10M4 14h16M4 18h8"/></svg>Sentences</button>
         </div>
         <div class="sum" id="summary"></div>
+        <div class="mixseg speedseg" role="group" aria-label="Speed"></div>
         <button class="genbtn" id="generate" title="Generate (Ctrl+Enter)">Generate <span class="kbd">Ctrl+Enter</span></button>
       </div>
     </div>
@@ -623,6 +624,11 @@
       <div class="hint" id="engineHint" style="margin-top:8px"></div>
       <label for="model">Model</label>
       <select id="model"></select>
+      <div id="speedWrap">
+        <label id="speedLabel">Speed</label>
+        <div class="mixseg speedseg" role="group" aria-labelledby="speedLabel"></div>
+        <div class="hint" id="speedHint"></div>
+      </div>
       <div class="hint" id="specHint" style="margin-top:4px"></div>
       <div id="alsoWrap" style="display:none">
         <label>Also generate with <span class="hint" style="display:inline">(same prompt and seed, each model with its own settings)</span></label>
@@ -793,18 +799,9 @@
   <div class="ppane" data-pane="settings" style="display:none">
     <section id="extraSection">
       <div class="h"><span>Extra detail &amp; two people</span></div>
-      <div id="teaWrap">
-        <label for="teaCache">Speed up (Anima)</label>
-        <select id="teaCache"><option value="off">Off</option><option value="safe">Safe</option><option value="fast">Faster</option></select>
-        <details class="help"><summary>ⓘ How it works</summary><div class="hint" id="teaNote">TeaCache: skips work on steps that barely change the picture. Safe keeps it almost identical; Faster can soften small details. Works with the er_sde, euler and euler a samplers.</div></details>
-      </div>
       <div id="nagWrap">
         <label><input type="checkbox" id="nagOn"> Negative prompt on Turbo (Anima)</label>
         <details class="help"><summary>ⓘ How it works</summary><div class="hint">NAG (Anima Normalized Attention Guidance): the Turbo presets run at CFG 1, where the negative prompt is ignored. NAG brings it back. Only used when CFG is 1.5 or lower.</div></details>
-      </div>
-      <div id="specWrap">
-        <label><input type="checkbox" id="specOn"> Spectrum (Anima)</label>
-        <details class="help"><summary>ⓘ How it works</summary><div class="hint">Spectrum: predicts most steps instead of running the full model on each one, so it's faster (its author claims about 1.75×). It replaces Speed up (TeaCache) while on, and it changes the picture slightly. Compare before keeping it.</div></details>
       </div>
       <div id="sageWrap">
         <label><input type="checkbox" id="sageOn"> Fast attention</label>

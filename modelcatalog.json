@@ -49,6 +49,38 @@
       ]
     },
     {
+      "id": "speed15",
+      "group": "draw",
+      "engine": "sd15",
+      "name": "Speed LoRA for SD 1.5 (LCM)",
+      "about": "Turns on Fast for SD 1.5: a picture in 8 steps instead of 28.",
+      "license": "OpenRAIL++: you may sell the pictures",
+      "files": [
+        {
+          "folder": "loras",
+          "name": "lcm-lora-sdv1-5.safetensors",
+          "size": 134621556,
+          "url": "https://huggingface.co/latent-consistency/lcm-lora-sdv1-5/resolve/main/pytorch_lora_weights.safetensors"
+        }
+      ]
+    },
+    {
+      "id": "speedxl",
+      "group": "draw",
+      "engine": "sdxl",
+      "name": "Speed LoRA for SDXL (Lightning, 8 steps)",
+      "about": "Turns on Fast for Illustrious, Pony and other SDXL checkpoints: a picture in 8 steps instead of 28.",
+      "license": "OpenRAIL++: you may sell the pictures",
+      "files": [
+        {
+          "folder": "loras",
+          "name": "sdxl_lightning_8step_lora.safetensors",
+          "size": 393854592,
+          "url": "https://huggingface.co/ByteDance/SDXL-Lightning/resolve/main/sdxl_lightning_8step_lora.safetensors"
+        }
+      ]
+    },
+    {
       "id": "writer4b",
       "group": "writer",
       "recommended": true,

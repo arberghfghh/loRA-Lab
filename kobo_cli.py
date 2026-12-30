@@ -24,6 +24,7 @@ import urllib.parse
 import urllib.request
 
 DEFAULT_QUALITY = "masterpiece, best quality, score_7"   # Kōbō's Anima Quality box default
+CFG1_POS_GUARD = "any people in the picture are adults"   # as in web/app.js: at CFG 1 (Fast, Anima Turbo) the negative prompt does nothing
 # Same rules as the Workflow tab's Load prompts file (web/app.js FILE_MINOR, ANIMAL_SEX + FILE_SEX): such files aren't drawn.
 FILE_MINOR = re.compile(r"\b(loli\w*|shota\w*|child\w*|kids?|toddlers?|bab(y|ies)|minors?|underage|aged down|teens?|teenagers?"
                         r"|preteens?|schoolgirls?|schoolboys?|school uniform|elementary school|middle school|high school)\b", re.I)
@@ -128,6 +129,8 @@ def _text_node(g, which):
 
 def make_graph(template, positive, seed, orient, prefix):
     g = copy.deepcopy(template)
+    if any(isinstance(n["inputs"].get("cfg"), (int, float)) and n["inputs"]["cfg"] <= 1 for n in g.values()):
+        positive = join_tags([positive, CFG1_POS_GUARD])
     g[_text_node(g, "positive")]["inputs"]["text"] = positive
     for n in g.values():
         ins = n["inputs"]

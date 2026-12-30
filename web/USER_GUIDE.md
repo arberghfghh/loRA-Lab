@@ -128,6 +128,26 @@ Each model starts with its model type's defaults (see Settings). If you change s
 the change is kept **for that model only** and the line says *your settings for this model*; **↺ Recommended** puts
 the recommended ones back. LoRA strengths are not changed per model.
 
+### Best, Balanced and Fast
+
+**Speed**, next to **Generate** and in the Model panel, sets how much work goes into a picture. Each model type remembers its own choice.
+
+| Speed | How it draws | Time | The picture |
+|---|---|---|---|
+| **Best** | Calculates every step. | Full | |
+| **Balanced** | The same steps, but about half of them are worked out from the others. | A bit over half | Nearly the same: the same scene for the same seed, as clear and detailed. Small things differ, such as a hand, the colour of a chair or an extra cup. |
+| **Fast** | 8 steps, with a *speed LoRA*. | About a seventh | Another one, with less detail and variety. The negative prompt does nothing. |
+
+- **Balanced** is a good way to try prompts and seeds. Draw the ones you like again on **Best**, or keep them as they are. It stays much
+  closer to Best than simply asking for fewer steps, which gives another scene.
+- Balanced needs at least 16 steps, and isn't offered with the samplers `heun`, `dpmpp_2s_ancestral` and `dpmpp_sde`, where it saves
+  little. On AMD, Intel and older NVIDIA cards it also needs a recent stable-diffusion.cpp.
+- **Fast** needs one small file per model type: 135 MB for SD 1.5, 394 MB for SDXL. Press **Fast** and Kōbō offers it. Files of your own
+  work too, when their name says so: `lcm` for SD 1.5 and SDXL, or `lightning` with its number of steps, like `lightning_4step`, for SDXL.
+  Kōbō keeps speed LoRAs out of the LoRA list, because they aren't a style to compare.
+- Fast keeps its own steps, CFG, sampler and scheduler. A CFG of 1.5 to 2 brings the negative prompt back, at twice the time.
+- **Anima** has Best and Balanced. Its fast version is the Turbo model, where there's nothing left to skip.
+
 ### Several models at once
 
 Under **Also generate with**, tick other models of the same type. One Generate then makes a separate result for
@@ -311,7 +331,6 @@ As soon as you add Image 1, Kōbō reads it and writes ready-made prompts for ea
 - **Text in the picture** — any writing the picture contains (signs, speech bubbles, captions, watermarks), read by a small OCR model on the CPU (about half a second). It reads English, Japanese, Chinese and most European languages; very stylised lettering may come out wrong. Only shown when there is text. Press **Copy** to copy it.
 - **Klein / Z-Image** — press **Describe**: JoyCaption looks at the picture itself (colours, light, framing) and writes sentences, using the tags as hints for names (about half a minute). Without JoyCaption, the AI prompt writer turns the tags into sentences instead.
 - **Negative prompt on Turbo (Anima)** — *Not in Kōbō yet.* The Turbo presets run at CFG 1, where the negative prompt is ignored; NAG brings it back. It is only applied at CFG 1.5 or lower and is on by default.
-- **Spectrum (Anima)** — *Not in Kōbō yet.* It predicts most steps instead of running the full model on each, so it is faster, at a small cost in detail. It replaces **Speed up (TeaCache)** while it is on. Off by default; compare a picture before you keep it.
 - **Anima** — gets its sentences automatically: right after the tags appear, JoyCaption writes 3–4 sentences about the picture and each one goes in among the tags it is about: the opening sentence after the count and character tags, a sentence about her hair after the look tags, the outfit after the clothing tags, and so on (the button says "Looking…" meanwhile). Type something in **Focus on…** and press **Describe again** to redo them.
 
 The WD tagger downloads (about 1.3 GB, once) the first time it's needed: when you tick it, or when PixAI and Haruka aren't installed. LoRA training reads your images with the Kōbō tagger (PixAI is unloaded before training starts, so it doesn't take GPU memory from it); the child-safety check uses whichever model is strictest. Reading the same picture again is instant, because Kōbō remembers the last 16 results.

@@ -8,6 +8,7 @@ import sys
 import unittest
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import kobo_cli
 import stub
 
 stub.load()
@@ -22,13 +23,19 @@ def js_string(name):
 
 class Lists(unittest.TestCase):
     def test_guards_are_filled(self):
-        for name in ("NEG_GUARD", "CFG1_POS_GUARD", "KLEIN_POS_GUARD", "KLEIN_NEG_GUARD"):
+        for name in ("NEG_GUARD", "CFG1_POS_GUARD", "CFG1_SAFE_GUARD", "KLEIN_POS_GUARD", "KLEIN_NEG_GUARD"):
             self.assertTrue(js_string(name).strip(), name)
         self.assertIn("child", js_string("NEG_GUARD"))
         self.assertIn("child", js_string("KLEIN_NEG_GUARD"))
         self.assertIn("adult", js_string("KLEIN_POS_GUARD"))
         self.assertIn("adult", js_string("CFG1_POS_GUARD"))
         self.assertIn("Number(e.cfg) <= 1 ? CFG1_POS_GUARD", JS)   # a model doesn't see the negative prompt at CFG 1
+        self.assertEqual(js_string("CFG1_POS_GUARD"), kobo_cli.CFG1_POS_GUARD)
+        for cfg, end in ((1, kobo_cli.CFG1_POS_GUARD), (6.5, "a knight")):
+            g = {"5": {"class_type": "CLIPTextEncode", "inputs": {"text": "old"}}, "8": {"class_type": "KSampler", "inputs": {"positive": ["5", 0], "cfg": cfg, "seed": 1}},
+                 "10": {"class_type": "SaveImage", "inputs": {"filename_prefix": "LoRA-Lab/x"}}}
+            self.assertTrue(kobo_cli.make_graph(g, "a knight", 2, None, "LoRA-Lab/cli/x")["5"]["inputs"]["text"].endswith(end))
+        self.assertIn('Number(e.cfg) <= 1 && (opts.neg || "").includes(STORY_NEG.safe) ? CFG1_SAFE_GUARD', JS)
 
     def test_lora_check_is_the_same_on_page_and_server(self):
         page = json.loads(re.search(r"^const CHILD_TRAIN_TAGS = new Set\((\[.*\])\);$", JS, re.M).group(1))
