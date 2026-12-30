@@ -66,6 +66,9 @@ What to expect with 4 GB, such as an RX 580:
   compresses it to 8 bits (6.5 GB becomes 3.9 GB), which changes pictures slightly.
 - If the card's memory runs out, Kōbō tries again in smaller parts. If the window shows the wrong size for your card, start
   with `--vram 4`.
+- **Two cards?** Kōbō draws on one: the one with the most memory, and of those the fastest, so the RX 580 and not an RX 550 next
+  to it. `--card "RX 550"` picks another one. Plug the monitor into the card that doesn't draw: Kōbō then uses 0.7 GB more of
+  the other one, and the PC stays smooth while it draws.
 - The samplers `dpmpp_sde`, `dpmpp_2m_sde` and `dpmpp_3m_sde` aren't available, and weighted words like `(red:1.3)` come
   out a little differently than on NVIDIA cards.
 

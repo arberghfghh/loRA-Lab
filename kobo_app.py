@@ -25,6 +25,7 @@ def options():
     p.add_argument("--name", action="append", default=[], help="another name this PC is opened by, e.g. in Tailscale")
     p.add_argument("--cpu", action="store_true", help="draw without the graphics card (very slow)")
     p.add_argument("--vram", type=float, metavar="GB", help="memory of an AMD or Intel graphics card, when Kōbō gets it wrong (it's shown at the start)")
+    p.add_argument("--card", metavar="NAME", help='the AMD or Intel graphics card to draw on, such as "RX 580" (default: the one with the most memory, then the fastest)')
     p.add_argument("--no-browser", action="store_true", help="don't open the page")
     return p.parse_args()
 
@@ -48,7 +49,7 @@ def engine_module(name):
     return importlib.import_module("kobo_engine." + name)
 
 
-def drawing_engine(cpu=False, vram=None):
+def drawing_engine(cpu=False, vram=None, card=None):
     """PyTorch on NVIDIA cards and Macs, stable-diffusion.cpp on other cards when it's there, otherwise PyTorch on the processor."""
     own = engine_module("sd").Engine(cpu)
     if cpu or own.device.type != "cpu":
@@ -59,7 +60,7 @@ def drawing_engine(cpu=False, vram=None):
     program = vulkan.find()
     try:
         if program:
-            return vulkan.Engine(program, vram)
+            return vulkan.Engine(program, vram, card)
         logging.warning("[Kobo] No NVIDIA card found, so Kōbō draws on the processor: minutes per picture.\n"
                         "       For an AMD or Intel card, download stable-diffusion.cpp for Vulkan from %s\n"
                         "       and unpack it into %s, then start Kōbō again. README.md has the steps.", vulkan.PAGE, folder)
@@ -68,7 +69,7 @@ def drawing_engine(cpu=False, vram=None):
     return own
 
 
-def make_app(data=None, models=None, port=8188, listen="127.0.0.1", names=(), cpu=False, vram=None):
+def make_app(data=None, models=None, port=8188, listen="127.0.0.1", names=(), cpu=False, vram=None, card=None):
     """(web app, server): the whole of Kōbō, ready to run."""
     paths = engine_module("paths")
     paths.setup(data, models)
@@ -78,7 +79,7 @@ def make_app(data=None, models=None, port=8188, listen="127.0.0.1", names=(), cp
     server.INSTANCE = s   # the package adds its routes to this one
     package()
     nodes = engine_module("nodes")
-    s.engine = nodes.ENGINE = drawing_engine(cpu, vram)
+    s.engine = nodes.ENGINE = drawing_engine(cpu, vram, card)
     s.abilities = {**s.abilities, "engines": s.engine.engines}
     nodes.VERSION = server.VERSION
     return s.build(os.path.join(HERE, "web"), "/extensions/" + os.path.basename(HERE) + "/index.html"), s
@@ -96,7 +97,7 @@ def serve(o):
         if probe.connect_ex(("127.0.0.1" if o.listen in ("0.0.0.0", "::") else o.listen, o.port)) == 0:
             sys.exit(f"Something is already running on port {o.port} (Kōbō itself?). Close it, or start Kōbō with --port {o.port + 1}.")
     from aiohttp import web
-    app, s = make_app(o.data, o.models, o.port, o.listen, o.name, o.cpu, o.vram)
+    app, s = make_app(o.data, o.models, o.port, o.listen, o.name, o.cpu, o.vram, o.card)
     url = f"http://{'127.0.0.1' if o.listen in ('0.0.0.0', '::') else o.listen}:{o.port}/kobo"
     logging.info("[Kobo] drawing on: %s", s.engine.devices()[0]["name"])
     logging.info("[Kobo] models and pictures: %s", engine_module("paths").base)

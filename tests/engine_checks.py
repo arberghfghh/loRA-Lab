@@ -345,7 +345,7 @@ if a == ["--help"]:
     sys.exit(print("\n".join("  %%s <x>  words" %% o for o in known)) or 1)
 get = lambda name, other="": a[a.index(name) + 1] if name in a else other
 with open(os.path.join(os.path.dirname(__file__), "asked.jsonl"), "a") as f:
-    f.write(json.dumps(a) + "\n")
+    f.write(json.dumps(a + ["CARD", os.environ.get("GGML_VK_VISIBLE_DEVICES", "")]) + "\n")
 say = lambda *t, end="\n": print(*t, end=end, flush=True)
 if get("-M") == "upscale":
     im = Image.open(get("-i")); im.resize((im.width * 4, im.height * 4)).save(get("-o")); sys.exit()
@@ -417,7 +417,7 @@ class OtherCards(unittest.TestCase):
 
     def setUp(self):
         self.addCleanup(setattr, nodes, "ENGINE", nodes.ENGINE)
-        with unittest.mock.patch.object(vulkan, "card", lambda: ("Radeon RX 580 Series", 4 * vulkan.GB)):
+        with unittest.mock.patch.object(vulkan, "cards", lambda: []), unittest.mock.patch.object(vulkan, "card", lambda: ("Radeon RX 580 Series", 4 * vulkan.GB)):
             nodes.ENGINE = self.engine = vulkan.Engine(vulkan.find())
         if os.path.exists(self.asked_file):
             os.remove(self.asked_file)
@@ -434,6 +434,38 @@ class OtherCards(unittest.TestCase):
         self.assertEqual(self.engine.program, self.program)
         self.assertEqual(self.engine.devices()[0]["name"], "Radeon RX 580 Series (4 GB, Vulkan)")
         self.assertNotIn("dpmpp_sde", nodes.SAMPLING["sampler_name"]())
+
+    def test_two_cards(self):
+        def one(index, name, units, gb=4, discrete=True, screen=None):
+            return {"index": index, "name": name, "discrete": discrete, "memory": int(gb * vulkan.GB), "units": units, "screen": screen}
+
+        def engine(*found, env="", **more):
+            with unittest.mock.patch.object(vulkan, "cards", lambda: list(found)), unittest.mock.patch.object(vulkan, "card", lambda: ("From Windows", 2 * vulkan.GB)), unittest.mock.patch.dict(os.environ, {vulkan.VISIBLE: env}):
+                return vulkan.Engine(self.program, **more)
+        rx550, rx580, inside = one(0, "Radeon RX 550 Series", 8, 4.01), one(1, "AMD Radeon(TM) RX 580 Series", 36, 3.99), one(2, "Radeon Graphics", 2, 16, False)
+        twice = one(3, "Microsoft Direct3D12 (Radeon RX 580 Series)", 0, 8)
+        for found, more, want in (
+                ((rx550, rx580), {}, ("AMD Radeon(TM) RX 580 Series", "1")), ((rx550, rx580, inside, twice), {}, ("AMD Radeon(TM) RX 580 Series", "1")),
+                ((rx550, rx580), {"wanted": "rx550"}, ("Radeon RX 550 Series", "0")), ((rx550, rx580), {"env": "0"}, ("Radeon RX 550 Series", None)),
+                ((one(0, "Radeon RX 570", 32, 8), rx580), {}, ("Radeon RX 570", "0")), ((rx580,), {}, ("AMD Radeon(TM) RX 580 Series", None)),
+                ((inside,), {}, ("From Windows", None)), ((), {}, ("From Windows", None))):
+            with self.subTest([c["name"] for c in found], **more):
+                e = engine(*found, **more)
+                self.assertEqual((e.name, e.env and e.env[vulkan.VISIBLE]), want)
+        with self.assertRaisesRegex(SystemExit, "no graphics card called RX 480.*RX 550 Series, AMD"):
+            engine(rx550, rx580, wanted="RX 480")
+        for screen, budget in ((None, 2.8), (True, 2.8), (False, 3.5)):
+            self.assertAlmostEqual(engine(rx550, {**rx580, "screen": screen}).budget, budget)
+        nodes.ENGINE = engine(rx550, rx580)
+        draw(picture("v-sd15.safetensors", steps=1))
+        self.assertEqual(self.value("CARD"), "1")
+
+    def test_asking_the_driver_for_the_cards(self):
+        for c in vulkan.cards():   # none without a Vulkan driver
+            self.assertEqual({k: type(v) for k, v in c.items() if k != "screen"}, {"index": int, "name": str, "discrete": bool, "memory": int, "units": int})
+            self.assertGreater(c["memory"], 0)
+        with unittest.mock.patch.object(vulkan.subprocess, "run", side_effect=OSError):
+            self.assertEqual(vulkan.cards(), [])
 
     def test_a_picture(self):
         got, job, info = draw(picture("v-sd15.safetensors", [("my styles/v sd15.safetensors", 0.8)], steps=4))
@@ -498,7 +530,7 @@ class OtherCards(unittest.TestCase):
         for other in ("-m", "--clip-skip", "--clip_g", "--lora-apply-mode"):
             self.assertNotIn(other, a)
         self.assertEqual(self.engine.engines[-1], "anima")
-        with unittest.mock.patch.object(vulkan, "card", lambda: ("Radeon RX 7600", 8 * vulkan.GB)), unittest.mock.patch.object(vulkan, "memory_of_pc", lambda: 16 * vulkan.GB):
+        with unittest.mock.patch.object(vulkan, "cards", lambda: []), unittest.mock.patch.object(vulkan, "card", lambda: ("Radeon RX 7600", 8 * vulkan.GB)), unittest.mock.patch.object(vulkan, "memory_of_pc", lambda: 16 * vulkan.GB):
             self.assertEqual(vulkan.Engine(self.program).diffusion(paths.get_full_path("diffusion_models", "anima.safetensors")).type, "f16")   # it fits as it is
 
     def test_anima_compressed_by_someone_else(self):

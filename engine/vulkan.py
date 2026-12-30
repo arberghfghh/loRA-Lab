@@ -16,6 +16,7 @@ import re
 import shutil
 import struct
 import subprocess
+import sys
 import tempfile
 import threading
 
@@ -28,6 +29,8 @@ GB = 2 ** 30
 FOLDER = "sdcpp"   # in the data folder: where the user unpacks the program
 PAGE = "https://github.com/leejet/stable-diffusion.cpp/releases"
 DESKTOP = 1.2      # GB of graphics memory left for Windows and the browser
+NO_SCREEN = 0.5    # the same on a card without a monitor, when another card has it
+VISIBLE = "GGML_VK_VISIBLE_DEVICES"   # tells sd-cli which cards there are
 NO_CARD = "No devices found"   # what sd-cli says before it goes on without a graphics card
 NEEDED = {"--sigmas", "--diffusion-fa", "--offload-to-cpu", "--vae-tiling", "--lora-model-dir", "--lora-apply-mode", "--max-vram"}
 PROJECTION = "conditioner.embedders.1.model.text_projection"
@@ -51,8 +54,31 @@ def find(folder=None):
     return found and os.path.abspath(found)
 
 
+def cards():
+    """Every graphics card as the driver lists it, see cards.py. Empty when that doesn't work."""
+    try:
+        r = subprocess.run([sys.executable, "-I", os.path.join(os.path.dirname(os.path.abspath(__file__)), "cards.py")], stdin=subprocess.DEVNULL, capture_output=True, timeout=30)
+        return json.loads(r.stdout)
+    except (OSError, ValueError, subprocess.SubprocessError):
+        return []
+
+
+def pick(found, wanted=None):
+    """The card to draw on: the one the user named, otherwise the one with the most memory, and of those the fastest. None when there's no
+    card of its own, only graphics that are part of the processor."""
+    # Windows can list a card a second time, by way of DirectX.
+    found = [c for c in found if c["discrete"] and not c["name"].startswith("Microsoft Direct3D12")]
+    if wanted:
+        plain = lambda name: re.sub(r"[^a-z0-9]", "", name.lower())
+        named = [c for c in found if plain(wanted) in plain(c["name"])]
+        if not named:
+            raise SystemExit(f"There's no graphics card called {wanted} for Kōbō to draw on. " + (f"There is: {', '.join(c['name'] for c in found)}." if found else "It found none."))
+        found = named
+    return max(found, key=lambda c: (round(c["memory"] / GB), c["units"]), default=None)
+
+
 def card():
-    """(name, bytes of memory) of the biggest graphics card, or None when the system doesn't say."""
+    """(name, bytes of memory) of the biggest graphics card, or None when the system doesn't say. For when cards() finds nothing."""
     cards = []
     try:
         if os.name == "nt":
@@ -177,9 +203,9 @@ class Engine:
     engines = ["sdxl", "sd15", "anima"]
     device = torch.device("cpu")   # for the steps that still use PyTorch
 
-    def __init__(self, program, memory=None):
-        """memory: GB on the graphics card, when the user says so."""
-        self.program, self.checkpoint, self.running = program, None, None
+    def __init__(self, program, memory=None, wanted=None):
+        """memory: GB on the graphics card, and wanted: (part of) its name, when the user says so."""
+        self.program, self.checkpoint, self.running, self.env = program, None, None, None
         try:
             r = subprocess.run([program, "--help"], stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, timeout=60)
         except (OSError, subprocess.TimeoutExpired) as e:
@@ -189,9 +215,19 @@ class Engine:
             raise Unusable(ended(r.returncode) or f"{program} ended with code {r.returncode}")
         if not NEEDED <= self.options:
             raise Unusable(f"this stable-diffusion.cpp has no {', '.join(sorted(NEEDED - self.options))}. Download another version from {PAGE}")
-        name, size = card() or ("Graphics card", 4 * GB)
+        found = cards()
+        if os.environ.get(VISIBLE) and not wanted:   # the user already chose
+            found = [c for c in found if str(c["index"]) in re.split(r"[ ,]+", os.environ[VISIBLE])]
+        best = pick(found, wanted)
+        name, size = (best["name"], best["memory"]) if best else card() or ("Graphics card", 4 * GB)
+        if best and len(found) > 1:   # left alone, sd-cli takes the first one, or shares the work with a slower one
+            self.env = {**os.environ, VISIBLE: str(best["index"])}
+            others = [c["name"] for c in found if c["discrete"] and c is not best]
+            if others:
+                logging.info("[Kobo] not drawing on: %s (start with --card NAME to change that)", ", ".join(others))
         self.name, self.memory = name, memory or max(1, round(size / GB, 1))
-        self.budget = max(1.0, self.memory - DESKTOP)
+        # Only when it's certain that every monitor is on another card.
+        self.budget = max(1.0, self.memory - (NO_SCREEN if best and best["screen"] is False else DESKTOP))
         for kind in ("diffusion_models", "text_encoders"):   # so there's a place to put Anima's files
             os.makedirs(paths.get_folder_paths(kind)[0], exist_ok=True)
         atexit.register(self.stop)
@@ -238,7 +274,7 @@ class Engine:
         """Runs sd-cli and returns what it wrote; raises when it fails. Stops it as soon as the job is stopped."""
         job.check()
         lines, new = [], queue.Queue()
-        self.running = p = subprocess.Popen([self.program, *args], cwd=paths.base, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
+        self.running = p = subprocess.Popen([self.program, *args], cwd=paths.base, env=self.env, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
 
         def read():   # progress bars end in \r, not in \n
             rest = b""
